@@ -86,7 +86,7 @@ const teamBar = key => (S.room.code ? `<div class="teambar"><button class="link"
 export function view() {
   const best = D.rank[0], key = raidKey(), p = planOf(key);
   if (!p) return '<p class="empty">All maps are hidden. Show at least one in the settings.</p>';
-  const max = best.score || 1, no = D.ctx.without, pack = L.packList(p, D.prog, no), optPack = L.packList({ key, picks: p.rest }, D.prog, no), more = viewPack(p, { ...optPack, keys: optPack.keys.filter(x => !pack.keys.some(y => y.id === x.id)) }, true), info = D.M.info[key], nums = numbers(groupsOf(p, key)), nr = o => nums[o.id] || 'map';
+  const max = best.score || 1, no = D.ctx.without, pack = L.packList(p, D.prog, no), optPack = L.packList({ key, picks: p.rest }, D.prog, no), more = viewPack(p, { ...optPack, keys: optPack.keys.filter(x => !pack.keys.some(y => y.id === x.id)) }, true), extra = optionals(p, [pack, optPack]), info = D.M.info[key], nums = numbers(groupsOf(p, key)), nr = o => nums[o.id] || 'map';
   D.series ||= L.planSeries(D.ctx, D.base, D.prof, S.goal, per('pins', []), D.keys, 6);
   const anyActive = Object.values(D.st).some(x => x.s === 'active'), isBest = key === best.key && best.score > 0;
   const clock = gameClock(Date.now(), D.clock), here = storyHere(key), starts = startsHere(key), side = mpref('side'), goon = D.M.goons[key], srv = D.live?.key === key && D.live.srv;
@@ -102,7 +102,7 @@ export function view() {
     <span class="small dim">In game <span id="clock">${clock.join(' or ')}</span> · ${info.minutes} min${info.players ? ` · ${esc(info.players)} players` : ''}${goon && Date.now() - goon < 6048e5 ? ` · Goons last seen ${when(goon)}` : ''}${srv ? ` · Server ${esc(S.prefs.privacy ? srv.split('-')[0] : srv.split(' ')[0])}` : ''}</span>
     <span class="facts"><span><b>${p.picks.length}</b> quests${theirs ? ` (${theirs} of teammates)` : ''}${p.rest.length ? ` + ${p.rest.length} optional` : ''}</span><span><b>${p.finishes.length}</b> completable</span><span><b>≈ ${Math.round(p.minutes)}</b> min</span><span><b>${num(Math.round(p.route.meters))}</b> m</span></span></div>
   <div class="plan ${side ? '' : 'wide'}">
-    <section>${viewMe(p, key)}<div class="map" id="map" ${mpref('tall') ? `style="height:${mpref('tall')}px"` : ''}></div><div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, pack) || '<p class="dim">Nothing special needed.</p>'}</div>${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${viewLack(p)}${viewMates(p)}</div>${legend(p)}</section>
+    <section>${viewMe(p, key)}<div class="map" id="map" ${mpref('tall') ? `style="height:${mpref('tall')}px"` : ''}></div><div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, pack) || '<p class="dim">Nothing special needed.</p>'}</div>${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${extra.html ? `<h3 class="dim">Optional objectives</h3><p class="small dim">Not needed to complete the quest and not part of the route.</p><div class="packlist">${extra.html}</div>` : ''}${viewLack([...p.lack, ...extra.lack])}${viewMates(p)}</div>${legend(p)}</section>
     <button class="sidebtn" data-a="side" aria-expanded="${side}" title="${side ? 'Hide the quest menu' : 'Show the quest menu'}">${side ? '›' : `<span>‹ Quests (${p.picks.length + p.rest.length})</span>`}</button>
     <aside class="side" ${side ? '' : 'hidden'}>
       <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['kappa', 'Kappa']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span><label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label></div>
@@ -154,8 +154,8 @@ function viewMe(p, key) {
 
 const box = (i, n, name, sub, off) => `<label class="item need ${off ? 'off' : ''}"><b>${n ? n + '×' : ''}</b>${icon(i)}<span>${name}<span class="small dim block">${sub}</span></span><input type="checkbox" data-a="take" data-i="${i}" ${off ? '' : 'checked'} title="${off ? 'Take it along again' : 'Leave it out of the plan'}"></label>`;
 /** Abgewaehlte Gegenstaende dieser Karte samt den Quests, die dadurch wegfallen. */
-function viewLack(p) {
-  const by = new Map(); for (const x of p.lack) by.set(x.item, (by.get(x.item) || new Set()).add(x.q.name)); if (!by.size) return '';
+function viewLack(lack) {
+  const by = new Map(); for (const x of lack) by.set(x.item, (by.get(x.item) || new Set()).add(x.q.name)); if (!by.size) return '';
   return `<h3 class="dim">Not taking</h3><div class="packlist">${[...by].map(([i, l]) => box(i, 0, esc(D.M.item(i)), `Leaves out: ${[...l].slice(0, 3).map(esc).join(', ')}${l.size > 3 ? ` and ${l.size - 3} more` : ''}`, true)).join('')}</div>`;
 }
 const orKey = x => (x.or.length ? `<br>or instead: ${x.or.map(i => esc(D.M.item(i))).join(', ')}` : '');
@@ -172,6 +172,12 @@ function viewMates(p) {
     return h ? `<div class="packlist">${h}</div>` : '<p class="small dim">Needs nothing special here.</p>';
   };
   return `<label class="row mates"><input type="checkbox" data-a="mprefc" data-k="mateItems" ${on ? 'checked' : ''}><span>Show what teammates need<span class="small dim block">Weapons, gear, keys and quest items for this map, including quests that work on any map.</span></span></label>${on ? all.map(m => `<h3>${dot(m)}${esc(m.name)}</h3>${block(m)}`).join('') : ''}`;
+}
+/** Optionale Ziele der eigenen angenommenen und eingeplanten Quests; Schluessel und Ausruestung, die schon oben stehen, nicht doppelt. */
+function optionals(p, shown) {
+  const skip = nextRaid().skip, ids = [...Object.keys(D.st).filter(id => D.st[id].s === 'active' && !skip[id]), ...[...p.picks, ...p.rest].filter(c => c.mine !== false).map(c => c.q.id)];
+  const { pack, lack } = L.optionalNeeds(D.M, ids, D.prog, p.key, D.ctx.without), fresh = k => pack[k].filter(x => !shown.some(s => s[k].some(y => y.id === x.id)));
+  return { lack, html: viewPack(p, { ...pack, keys: fresh('keys'), gear: fresh('gear') }, true) };
 }
 function viewPack(p, k, optional) {
   const access = optional || D.ctx.without.has(D.M.info[p.key].accessKeys[0]) ? [] : D.M.info[p.key].accessKeys, row = (i, sub, n = 1) => box(i, n, esc(D.M.item(i)), sub);

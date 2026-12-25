@@ -528,6 +528,17 @@ export function packList(plan, prog, without) {
   return { bring: [...bring.values()], keys: [...keys.values()], gear: [...gear.values()] };
 }
 
+/** Gegenstaende fuer optionale Ziele der Quests ids auf dieser Karte. Sie werden nie eingeplant; pack sind die mitgenommenen, lack die abgewaehlten. */
+export function optionalNeeds(model, ids, prog, key, without) {
+  const picks = [], lack = [], info = model.info[key];
+  for (const id of new Set(ids)) for (const o of model.quests[id]?.objectives || []) {
+    if (!o.optional || !o.raid || !o.maps.includes(key) || !left(o, prog)) continue;
+    const q = { ...model.quests[id], name: `${model.quests[id].name}: ${o.text}` }, item = lacks(o, key, info, without);
+    if (!item) picks.push({ q, parts: [{ o }] }); else if (item !== info.accessKeys[0]) lack.push({ q, o, item });
+  }
+  return { pack: packList({ key, picks }, prog, without), lack };
+}
+
 /** Was ein Mitspieler auf dieser Karte braucht: angenommene Quests und solche auf der Route (planned), auch Ziele, die ueberall gehen. */
 export function mateNeeds(model, m, key, planned = new Set()) {
   const no = new Set(m.without), picks = [];
