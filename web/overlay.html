@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Raid Planner Overlay</title>
+<style>
+body { margin: 0; background: transparent; color: #f2f0e8; font: 600 20px/1.3 Bahnschrift, "Segoe UI", sans-serif; }
+#o { display: inline-block; background: #15181ae0; border-left: 5px solid #e58a3c; padding: 12px 18px; min-width: 320px; }
+.d { color: #b9bbb4; font-size: 15px; } .b { height: 6px; background: #343a3f; margin: 4px 0 8px; } .b i { display: block; height: 100%; background: #e58a3c; } p { margin: 0; }
+</style></head><body><div id="o">Loading …</div>
+<script type="module">
+// Nur lesend: speichert nichts und zeigt weder Name noch Konto. Teile waehlbar mit ?zeige=karte,quests,kappa,level
+import * as C from './core.js';
+import { api } from './api.js';
+import { kappaForecast } from './progress.js';
+import { MAPS } from './maps.js';
+C.flags.readonly = true;
+const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])), show = (new URLSearchParams(location.search).get('zeige') || 'level,karte,kappa,quests').split(',');
+let raw = '';
+async function tick() {
+  try {
+    const st = await (await api('/api/state')).text(), l = await C.pollLogs(); if (st === raw && !l) return; raw = st;
+    C.replaceState(JSON.parse(st)); await C.openModel(); await C.loadItems().then(() => C.compute(), () => {}); const D = C.D, k = kappaForecast(D), m = D.live?.key || D.rank[0]?.key, act = Object.values(D.M.quests).filter(q => D.st[q.id].s === 'active').sort((a, b) => (D.values[b.id]?.value || 0) - (D.values[a.id]?.value || 0));
+    const P = { level: `<p>Level ${D.prof.level}, Prestige ${D.prestige.v}</p>`, karte: m ? `<p>${D.live ? 'In raid' : 'Next map'}: ${esc(MAPS[m]?.name)}</p>` : '', kappa: `<p class="d">Kappa ${k.done} of ${k.total}</p><div class="b"><i style="width:${100 * k.done / Math.max(1, k.total)}%"></i></div>`, quests: act.slice(0, 4).map(q => `<p class="d">${esc(q.name)}</p>`).join('') };
+    document.getElementById('o').innerHTML = show.map(s => P[s.trim()] || '').join('');
+  } catch { document.getElementById('o').textContent = 'Raid Planner is not reachable'; raw = ''; }
+}
+tick(); setInterval(tick, 5000);
+</script></body></html>

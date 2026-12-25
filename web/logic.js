@@ -1,0 +1,460 @@
+// Quest-Zustand und Raid-Optimierer. Kein DOM, damit alles in tests.html pruefbar ist.
+import { MAPS, mapKey } from './maps.js';
+
+const RAID_TYPES = new Set(['visit', 'extract', 'findQuestItem', 'plantItem', 'plantQuestItem', 'mark', 'shoot', 'useItem', 'experience']);
+const ITEM_TYPES = new Set(['giveItem', 'findItem', 'sellItem']);
+// Diese Ziele erledigen sich nicht durch einen Raid; der Mehr-Raid-Plan darf sie nicht als erledigt annehmen.
+const HARD_TYPES = new Set(['traderLevel', 'traderStanding', 'skill', 'globalVariable', 'taskStatus', 'buildWeapon', 'sellItem']);
+const ANYWHERE_FROM = 6; // ab so vielen Karten gilt ein Ziel als "ueberall machbar"
+
+export function buildModel(raw, text, mapsRaw) {
+  const mapById = {}, info = {};
+  for (const m of Object.values(mapsRaw.maps)) {
+    const k = mapKey(m.normalizedName);
+    mapById[m.id] = { key: k, night: m.normalizedName === 'night-factory' };
+    if (m.normalizedName === k) {
+      const bosses = {};
+      for (const b of m.bosses || []) {
+        bosses[b.mob] = Math.max(bosses[b.mob] || 0, b.spawnChance);
+        for (const e of b.escorts || []) bosses[e.mob] = Math.max(bosses[e.mob] || 0, b.spawnChance);
+      }
+      info[k] = {
+        id: m.id, minutes: m.raidDuration, bosses, extracts: m.extracts || [], accessKeys: m.accessKeys || [], players: m.players || '',
+        transits: m.transits || [], locks: m.locks || [], hazards: m.hazards || [], guns: m.stationaryWeapons || [], btr: m.btrStops || [], switches: m.switches || [], loot: m.lootContainers || [],
+        spawns: m.spawns || [], bossZones: (m.bosses || []).filter(b => !/^pmc/i.test(b.mob)).map(b => ({ mob: b.mob, mobs: [b.mob, ...(b.escorts || []).map(e => e.mob)], chance: b.spawnChance, zones: (b.spawnLocations || []).map(l => ({ name: l.name, chance: l.chance, p: middle(l.positions) })) })),
+      };
+    }
+  }
+  const quests = {};
+  for (const t of Object.values(raw.tasks)) {
+    const q = {
+      id: t.id, name: text(t.id + ' name', t.normalizedName || t.id), trader: t.trader, wiki: t.wikiLink, level: t.minPlayerLevel || 0,
+      faction: t.factionName || 'Any', kappa: !!t.kappaRequired, xp: t.experience || 0, delay: t.availableDelaySecondsMin || 0,
+      reqs: (t.taskRequirements || []).map(r => ({ id: r.task, status: r.status || ['complete'] })),
+      traderReqs: t.traderRequirements || [],
+      dialogue: (t.otherRequirements || []).filter(Boolean).filter(r => r.type === 'dialogue').flatMap(r => r.traders || []),
+      // Versteckte Zaehler des Spiels; ihr Stand steht in keiner Quelle und wird aus angenommenen Quests abgeleitet.
+      gates: (t.otherRequirements || []).filter(r => r && r.type === 'globalVariable' && r.compareMethod === '>=').map(r => ({ id: r.variableId, v: r.value })),
+      restartable: !!t.restartable, slug: t.normalizedName || '', lk: !!t.lightkeeperRequired, fail: t.failureOutcome || {}, img: t.taskImageLink || null,
+      failOn: (t.failConditions || []).filter(f => f.type === 'taskStatus').map(f => ({ id: f.task, status: f.status || ['complete'] })),
+      keys: {}, objectives: [], start: t.startRewards || {}, finish: t.finishRewards || {},
+    };
+    for (const k of t.neededKeys || []) {
+      const mk = mapById[k.map]; if (!mk) continue;
+      (q.keys[mk.key] ||= []).push(k.keys);
+    }
+    for (const o of t.objectives || []) {
+      const ids = new Set(o.maps || []);
+      if (!ids.size) for (const z of o.zones || []) ids.add(z.map);
+      const refs = [...ids].map(i => mapById[i]).filter(Boolean);
+      const maps = [...new Set(refs.map(r => r.key))];
+      const points = {};
+      const add = (mid, p) => { const r = mapById[mid]; if (r && p) (points[r.key] ||= []).push({ x: p.x, y: p.y, z: p.z }); };
+      for (const z of o.zones || []) add(z.map, z.position);
+      for (const l of o.possibleLocations || []) for (const p of l.positions || []) add(l.map, p);
+      for (const k in points) points[k] = dedupe(points[k]);
+      // Grosse Flaechen (z. B. "schalte Gegner in diesem Lager aus") als Umriss behalten.
+      const areas = {};
+      for (const z of o.zones || []) {
+        const r = mapById[z.map], l = z.outline || []; if (!r || l.length < 3) continue;
+        const xs = l.map(p => p.x), zs = l.map(p => p.z); if (Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) < AREA_FROM && o.type !== 'shoot') continue;
+        const a = areas[r.key] ||= []; if (!a.some(b => b[0].x === l[0].x && b[0].z === l[0].z)) a.push(l.map(p => ({ x: p.x, z: p.z })));
+      }
+      const bring = o.type === 'mark' ? [o.markerItem || (o.items || [])[0]] : o.type === 'plantItem' ? o.items || [] : o.type === 'useItem' ? o.useAny || [] : [];
+      q.objectives.push({
+        id: o.id, type: o.type, text: text(o.id, o.type), count: o.count > 0 ? o.count : 1, optional: !!o.optional,
+        raid: RAID_TYPES.has(o.type), item: ITEM_TYPES.has(o.type), hard: HARD_TYPES.has(o.type),
+        areas, extra: maps.length < ANYWHERE_FROM ? extraPoints(o, maps, points, info, mapById, text(o.id, '')) : {}, task: o.task || null, status: o.status || [], trader: o.trader || null, level: o.level || 0,
+        maps, anywhere: RAID_TYPES.has(o.type) && (!maps.length || maps.length >= ANYWHERE_FROM),
+        night: refs.length > 0 && refs.every(r => r.night), points, bring: bring.filter(Boolean),
+        items: o.items || [], fir: !!o.foundInRaid, targets: o.targetNames || [], weapons: o.usingWeapon || [],
+        wearing: (o.wearing || []).flat().map(w => w.id || w).filter(w => typeof w === 'string'),
+        distance: o.distance ? o.distance.value : 0, body: (o.bodyParts || []).length, hours: o.timeFromHour || o.timeUntilHour ? [o.timeFromHour, o.timeUntilHour] : null,
+        exit: o.exitName || null, skill: o.skill ? { id: o.skill, v: o.level || o.skillLevel || 0 } : null,
+      });
+    }
+    quests[q.id] = q;
+  }
+  const next = {};
+  for (const q of Object.values(quests)) for (const r of q.reqs) if (quests[r.id]) (next[r.id] ||= []).push(q.id);
+  const lastSeen = {}; for (const g of mapsRaw.goonReports || []) { const k = mapById[g.map]?.key; if (k) lastSeen[k] = Math.max(lastSeen[k] || 0, +g.timestamp); }
+  // Behaelterart je ID; dieselbe Art kommt unter mehreren IDs vor.
+  const lootKind = {}; for (const c of Object.values(mapsRaw.lootContainers || {})) lootKind[c.id] = c.normalizedName;
+  return { quests, next, info, mapById, goons: lastSeen, lootKind };
+}
+const AREA_FROM = 25; // Meter
+/** Abschuesse haben ein Gebiet, aber keinen Ort: Sie werden kein Wegpunkt, sondern bekommen eine Pistole. */
+export const isStop = o => o.type !== 'shoot';
+/** Ziele ohne Ort in den Daten: benannter Ausgang, Uebergang oder Gebiet des gesuchten Bosses. */
+function extraPoints(o, maps, points, info, mapById, label) {
+  const out = {};
+  for (const k of maps) {
+    const m = info[k]; if (!m || points[k]) continue; let ps = [];
+    if (o.type === 'extract') {
+      const n = (o.exitName || '').trim(), nr = /TRANSIT_(\d+)$/.exec(n)?.[1], low = label.toLowerCase();
+      if (nr) ps = m.transits.filter(t => String(t.id) === nr); else if (n) ps = m.extracts.filter(e => e.name.trim() === n);
+      else if (/transit/.test(low)) ps = m.transits.filter(t => { const to = MAPS[mapById[t.map]?.key]?.name; return to && low.includes('to ' + to.toLowerCase()); });
+      ps = ps.map(e => e.position).slice(0, 1);
+    } else if (o.type === 'shoot') ps = m.bossZones.filter(b => b.mobs.some(x => (o.targetNames || []).includes(x))).flatMap(b => b.zones.map(z => z.p));
+    ps = dedupe(ps.filter(Boolean)).slice(0, 8); if (ps.length) out[k] = ps.map(p => ({ x: p.x, y: p.y, z: p.z }));
+  }
+  return out;
+}
+const middle = ps => { if (!ps?.length) return null; const m = k => ps.reduce((s, p) => s + p[k], 0) / ps.length, c = { x: m('x'), y: m('y'), z: m('z') }; return ps.slice().sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z))[0]; };
+
+function dedupe(ps) {
+  const out = [];
+  for (const p of ps) if (!out.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 3)) out.push(p);
+  return out;
+}
+
+const satisfies = (s, list) => (s === 'done' && list.includes('complete')) || (s === 'active' && list.includes('active')) || (s === 'failed' && list.includes('failed'));
+
+
+/** Gesicherter Stand aus Logs + Handeingaben, danach Rueckschluss auf Vorgaenger. */
+export function resolveBase(model, events, manual, since = 0) {
+  const base = {};
+  const kind = { started: 'active', done: 'done', failed: 'failed' };
+  let unknown = new Set();
+  for (const e of events) {
+    if (e.t < since) continue;
+    if (!model.quests[e.q]) { unknown.add(e.q); continue; }
+    base[e.q] = { s: kind[e.k], src: 'log', t: e.t };
+  }
+  for (const [id, m] of Object.entries(manual || {})) {
+    if (!model.quests[id] || m.t < since || (base[id] && base[id].t > m.t)) continue;
+    if (m.s === 'open' || m.s === 'avail') base[id] = { s: 'open', src: 'manual', t: m.t, avail: m.s === 'avail' };
+    else base[id] = { s: m.s, src: 'manual', t: m.t };
+  }
+  const infer = (id, seen) => {
+    if (seen.has(id)) return; seen.add(id);
+    const q = model.quests[id]; if (!q) return;
+    for (const r of q.reqs) {
+      if (!model.quests[r.id]) continue;
+      const cur = base[r.id];
+      const want = r.status.includes('active') ? 'active' : r.status.includes('complete') ? 'done' : 'failed';
+      if (!cur || (cur.src !== 'manual' && !satisfies(cur.s, r.status))) base[r.id] = { s: want, src: 'inferred', t: 0 };
+      infer(r.id, seen);
+    }
+  };
+  const seen = new Set();
+  for (const id of Object.keys(base)) if (['active', 'done', 'failed'].includes(base[id].s)) infer(id, seen);
+  applyExclusions(model, base);
+  return { base, unknown: unknown.size };
+}
+
+function applyExclusions(model, base) {
+  for (const q of Object.values(model.quests)) {
+    const cur = base[q.id];
+    if (cur && (cur.s === 'done' || cur.s === 'failed' || cur.src === 'manual')) continue;
+    if (q.failOn.some(f => f.id !== q.id && base[f.id] && base[f.id].s === 'done' && f.status.includes('complete'))) base[q.id] = { s: 'failed', src: 'excluded', t: 0 };
+  }
+}
+
+/** Ziele, die sich aus dem Stand ergeben: alles in fertigen Quests, "Quest X abschliessen", Haendlerstufe, Fertigkeit. */
+export function autoProgress(model, base, prof, events, since = 0) {
+  const out = {}, seen = {}; for (const e of events) if (e.t >= since) seen[e.q] = { started: 'active', done: 'done', failed: 'failed' }[e.k];
+  for (const q of Object.values(model.quests)) {
+    const all = base[q.id]?.s === 'done';
+    for (const o of q.objectives) if (all || (o.type === 'taskStatus' && satisfies(base[o.task]?.s || seen[o.task], o.status)) || (o.type === 'traderLevel' && (prof.traders?.[o.trader] || 1) >= o.level) || (o.type === 'skill' && o.skill && (prof.skills?.[o.skill.id] || 0) >= o.skill.v)) out[o.id] = o.count;
+  }
+  return out;
+}
+
+/** Mindestwerte, die der Spieler laut angenommenen Quests schon haben muss. */
+export function inferProfile(model, base) {
+  let level = 1; const traders = {}, gates = {};
+  for (const [id, b] of Object.entries(base)) {
+    if (b.s !== 'active' && b.s !== 'done' && !b.avail) continue;
+    const q = model.quests[id];
+    level = Math.max(level, q.level);
+    for (const g of q.gates) gates[g.id] = Math.max(gates[g.id] || 0, g.v);
+    for (const r of q.traderReqs) if (r.requirementType === 'level') traders[r.trader] = Math.max(traders[r.trader] || 1, r.value);
+  }
+  return { level, traders, gates };
+}
+
+/** Status je Quest: done | active | failed | available | locked | hidden (andere Fraktion). */
+export function deriveStatus(model, base, prof, now = Date.now()) {
+  const out = {};
+  for (const q of Object.values(model.quests)) {
+    const b = base[q.id];
+    if (b && b.s !== 'open') { out[q.id] = { s: b.s, src: b.src, why: [] }; continue; }
+    if (b?.avail) { out[q.id] = { s: 'available', src: 'confirmed', why: [] }; continue; }
+    if (q.faction !== 'Any' && prof.faction && q.faction.toUpperCase() !== prof.faction.toUpperCase()) { out[q.id] = { s: 'hidden', why: [] }; continue; }
+    const why = [];
+    for (const r of q.reqs) {
+      if (!model.quests[r.id]) continue;
+      if (!satisfies((base[r.id] || {}).s, r.status)) why.push({ k: 'quest', id: r.id, status: r.status });
+    }
+    if (q.level > prof.level) why.push({ k: 'level', v: q.level });
+    if (prof.gateTraders !== false) for (const r of q.traderReqs) {
+      if (r.requirementType === 'level' && (prof.traders[r.trader] || 1) < r.value) why.push({ k: 'trader', id: r.trader, v: r.value });
+      if (r.requirementType === 'reputation' && prof.rep) { const x = prof.rep[r.trader] || 0; if (r.compareMethod?.startsWith('<') ? x > r.value : x < r.value) why.push({ k: 'rep', id: r.trader, v: r.value, less: !!r.compareMethod?.startsWith('<') }); }
+    }
+    if (q.gates.some(g => (prof.gates?.[g.id] || 0) < g.v)) why.push({ k: 'gate', id: q.trader });
+    // Ohne jede Angabe zur Freischaltung laesst sich mitten im Durchlauf nicht sagen, ob die Quest schon angeboten wird.
+    if (!why.length && prof.advanced && !q.reqs.length && !q.traderReqs.length && !q.gates.length) why.push({ k: 'unknown' });
+    if (!why.length && q.delay) {
+      const last = Math.max(0, ...q.reqs.map(r => (base[r.id] || {}).t || 0));
+      if (last && last + q.delay * 1000 > now) why.push({ k: 'delay', t: last + q.delay * 1000 });
+    }
+    out[q.id] = { s: why.length ? 'locked' : 'available', why };
+  }
+  return out;
+}
+
+export function ancestors(model, ids) {
+  const s = new Set(), st = [...ids];
+  while (st.length) { const id = st.pop(); if (s.has(id) || !model.quests[id]) continue; s.add(id); st.push(...model.quests[id].reqs.map(r => r.id)); }
+  return s;
+}
+function openDescendants(model, id, st) {
+  const s = new Set(), stack = [...(model.next[id] || [])];
+  while (stack.length) { const n = stack.pop(); if (s.has(n)) continue; const x = st[n]; if (x && ['done', 'hidden', 'failed'].includes(x.s)) continue; s.add(n); stack.push(...(model.next[n] || [])); }
+  return s.size;
+}
+
+/** Wert je Quest nach Zielsetzung. goal: unlock | xp | kappa */
+export function questValues(model, st, goal, pins = []) {
+  const kappa = ancestors(model, Object.values(model.quests).filter(q => q.kappa).map(q => q.id));
+  const pinned = ancestors(model, pins);
+  const v = {};
+  for (const q of Object.values(model.quests)) {
+    const s = st[q.id].s;
+    if (s !== 'active' && s !== 'available') continue;
+    const unlocks = openDescendants(model, q.id, st);
+    let x = 1 + (goal === 'xp' ? 0.25 : 0.8) * Math.log2(1 + unlocks) + (goal === 'xp' ? q.xp / 8000 : Math.min(1, q.xp / 30000));
+    if (goal === 'kappa') x *= kappa.has(q.id) ? 2.5 : 0.5;
+    if (pinned.has(q.id)) x *= 3;
+    if (s === 'available') x *= 0.85; // muss erst angenommen werden
+    v[q.id] = { value: x, unlocks, pinned: pinned.has(q.id), kappa: kappa.has(q.id) };
+  }
+  return v;
+}
+
+const left = (o, prog) => Math.max(0, o.count - (prog[o.id] || 0));
+
+/** Minuten pro Abschuss und Trefferchance im Raid (Bosse spawnen nicht immer). */
+function killCost(o, info, mode) {
+  const t = o.targets.map(x => x.toLowerCase());
+  const has = re => t.some(x => re.test(x));
+  let min, chance = 1;
+  if (!t.length || has(/^any$/) || has(/savage|assaultgroup/)) min = 1.3;
+  else if (has(/pmc|bear|usec|pmcbot/)) min = mode === 'pve' ? 2 : 4;
+  else if (has(/marksman/)) min = 4;
+  else {
+    chance = Math.max(0, ...o.targets.map(x => info.bosses[x] || 0)) || 0.2;
+    min = has(/exusec/) ? 2.5 : 7;
+  }
+  if (o.distance >= 50) min *= 1.5;
+  if (o.weapons.length || o.wearing.length) min *= 1.3;
+  if (o.body) min *= 1.4;
+  return { min, chance };
+}
+const FIXED = { visit: 0.6, findQuestItem: 1.5, plantItem: 1.2, plantQuestItem: 1.2, mark: 1.2, useItem: 1.2, extract: 0.5, experience: 1 };
+
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+const length = (order, from) => order.reduce((m, s, i) => m + (i ? dist(order[i - 1].p, s.p) : from ? dist(from, s.p) : 0), 0);
+function twoOpt(order, from) {
+  let improved = order.length < 60;
+  while (improved) {
+    improved = false;
+    for (let i = 0; i < order.length - 1; i++) for (let j = i + 1; j < order.length; j++) {
+      const a = i ? order[i - 1].p : from, b = order[i].p, c = order[j].p, d = order[j + 1];
+      const delta = (a ? dist(a, c) - dist(a, b) : 0) + (d ? dist(b, d.p) - dist(c, d.p) : 0);
+      if (delta < -0.01) { order.splice(i, j - i + 1, ...order.slice(i, j + 1).reverse()); improved = true; }
+    }
+  }
+}
+function nearestFirst(stops, from) {
+  const rest = new Set(stops), order = []; let at = from;
+  while (rest.size) {
+    let b = null;
+    for (const s of rest) for (const p of s.points) { const d = dist(at, p); if (!b || d < b.d) b = { d, s, p }; }
+    rest.delete(b.s); order.push({ stop: b.s, p: b.p }); at = b.p;
+  }
+  return order;
+}
+
+/** Screenshot-Werte [x,y,z, qx,qy,qz,qw, Spielzeit] in Position und Blickrichtung umrechnen. */
+export function parseShot(s) {
+  const [x, y, z, qx, qy, qz, qw, clock] = s.v;
+  const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), n = Math.hypot(fx, fz) || 1;
+  const min = Math.floor((clock * 60) % 1440), two = v => String(v).padStart(2, '0');
+  return { t: s.t, x, y, z, fx: fx / n, fz: fz / n, clock: two(Math.floor(min / 60)) + ':' + two(min % 60) };
+}
+
+/** Entfernung, Hoehenunterschied und Richtung aus Sicht des Spielers. */
+export function bearing(me, p) {
+  const dx = p.x - me.x, dz = p.z - me.z;
+  const a = Math.atan2(dx * me.fz - dz * me.fx, dx * me.fx + dz * me.fz) * 180 / Math.PI; // positiv = rechts
+  const names = ['straight ahead', 'front right', 'right', 'back right', 'behind you', 'back left', 'left', 'front left'];
+  return { meters: Math.hypot(dx, dz), angle: a, dir: names[(Math.round(a / 45) + 8) % 8], up: (p.y ?? me.y) - me.y };
+}
+
+/** Offene Rundreise: naechster Nachbar, danach 2-opt. Bei mehreren moeglichen Orten zaehlt der naechste. Mit from ist der Start fest. */
+export function route(stops, from) {
+  if (!stops.length) return { order: [], meters: 0 };
+  if (from) { const order = nearestFirst(stops, from); twoOpt(order, from); return { order, meters: length(order, from) }; }
+  let best = null;
+  const starts = stops.length <= 12 ? stops : stops.filter((_, i) => i % Math.ceil(stops.length / 12) === 0);
+  for (const s0 of starts) {
+    const order = [{ stop: s0, p: s0.points[0] }, ...nearestFirst(stops.filter(s => s !== s0), s0.points[0])];
+    twoOpt(order);
+    const m = length(order);
+    if (!best || m < best.meters) best = { order, meters: m };
+  }
+  return best;
+}
+
+/** Was eine Quest einem Spieler auf dieser Karte bringt; who ist leer fuer einen selbst. Ohne offene Ziele null. */
+function candidate(q, value, prog, key, info, mode, budget, who) {
+  const open = q.objectives.filter(o => o.raid && !o.optional && left(o, prog) > 0); if (!open.length) return null;
+  const here = open.filter(o => !o.anywhere && o.maps.includes(key)), any = open.filter(o => o.anywhere);
+  if (!here.length) return { q, here, any };
+  let share = 0, prob = 1; const fix = {}, kills = [], stops = [], parts = [];
+  for (const o of here) {
+    let frac = 1;
+    if (o.type === 'shoot') {
+      const c = killCost(o, info, mode), n = left(o, prog), can = Math.min(n, Math.max(1, Math.floor(budget * 0.6 / c.min)));
+      frac = can / n * c.chance; kills.push({ who, cls: o.targets.join() || 'any', min: can * c.min });
+      if (o.areas[key] || o.points[key] || o.extra?.[key]) fix[o.id] = 1.5; // Umweg in das Gebiet
+    } else if (o.type === 'extract' && left(o, prog) > 1) frac = 1 / left(o, prog);
+    else fix[o.id] = FIXED[o.type] || 1;
+    const pts = o.points[key] || o.extra?.[key]; if (isStop(o) && pts?.length) stops.push({ o, q, points: pts }); // extra: Ausgaenge
+    share += frac / (1 + 0.15 * (o.maps.length - 1)); prob *= frac; parts.push({ o, frac });
+  }
+  const finishes = here.length === open.length, items = q.objectives.some(o => (o.item || o.hard) && !o.optional && left(o, prog) > 0);
+  const gain = value * (0.5 * share / open.length + (finishes ? 0.5 * prob * (items ? 0.5 : 1) : 0));
+  return { q, here, gain, fix, kills, stops, parts, any, finishes: finishes && prob === 1, needsItems: items, mine: true, mates: [] };
+}
+
+/** Bester Raid auf einer Karte: waehlt Quests, solange sie pro Minute mehr bringen, als sie kosten.
+ *  ctx.mates: Mitspieler { id, q: { questId: [Wert, angenommen] }, prog }. Gemeinsame Ziele kosten nur einmal Weg. */
+export function planRaid(ctx, key) {
+  const { model, st, prog, values, mode } = ctx;
+  const info = model.info[key]; if (!info) return null;
+  const overhead = (ctx.overhead ?? 6) + (info.accessKeys.length ? 5 : 0); // Zugangskarte besorgen kostet extra
+  const budget = info.minutes * 0.75;
+  const speed = mode === 'pve' ? 110 : 85; // Meter pro Minute inkl. Kaempfen, Looten und Vorsicht
+  const [p1, p2] = MAPS[key].bounds, span = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+  const detour = 1.35; // Wege sind laenger als die Luftlinie
+  const base = 4 + span * 0.5 * detour / speed; // Spawn zum ersten Ziel und vom letzten zum Ausgang
+  const cands = [], passive = [];
+  for (const id in values) {
+    const q = model.quests[id];
+    if (ctx.live && st[id].s !== 'active') continue; // im Raid kann man nichts mehr annehmen
+    const c = candidate(q, values[id].value, prog, key, info, mode, budget, '');
+    if (!c) continue; if (!c.here.length) { if (c.any.length) passive.push({ q, objs: c.any }); continue; }
+    cands.push(c);
+  }
+  for (const m of ctx.mates || []) for (const id in m.q) {
+    const q = model.quests[id]; if (!q || (ctx.live && !m.q[id][1])) continue;
+    const c = candidate(q, m.q[id][0], m.prog, key, info, mode, budget, m.id); if (!c?.here.length) continue;
+    let e = cands.find(x => x.q === q);
+    if (!e) cands.push(e = { q, gain: 0, fix: {}, kills: [], stops: [], parts: [], any: [], finishes: false, needsItems: false, mine: false, mates: [] });
+    e.gain += c.gain; e.kills.push(...c.kills); Object.assign(e.fix, c.fix); e.mates.push({ id: m.id, parts: c.parts, finishes: c.finishes });
+    e.stops.push(...c.stops.filter(s => !e.stops.some(x => x.o === s.o)));
+  }
+  for (const c of cands) c.fixed = Object.values(c.fix).reduce((a, b) => a + b, 0);
+  const passiveGain = passive.reduce((s, p) => s + values[p.q.id].value * 0.08, 0) + cands.reduce((s, c) => s + (c.any.length ? values[c.q.id].value * 0.04 : 0), 0);
+  const mateGain = (ctx.mates || []).reduce((s, m) => s + Object.keys(m.q).reduce((n, id) => {
+    const q = model.quests[id], c = q && (!ctx.live || m.q[id][1]) && candidate(q, m.q[id][0], m.prog, key, info, mode, budget, m.id); return n + (c && c.any.length ? m.q[id][0] * (c.here.length ? 0.04 : 0.08) : 0);
+  }, 0), 0);
+  const cost = set => {
+    const r = route(set.flatMap(c => c.stops));
+    // Gleiche Ziele laufen parallel: ein Abschuss zaehlt fuer mehrere Quests, aber nur fuer den Schuetzen.
+    const k = {}; for (const c of set) for (const x of c.kills) k[x.who + '|' + x.cls] = Math.max(k[x.who + '|' + x.cls] || 0, x.min);
+    const walk = r.meters * detour / speed;
+    const kill = Object.values(k).reduce((a, b) => a + b, 0);
+    // Teil der Abschuesse passiert ohnehin unterwegs
+    return { r, minutes: base + walk + set.reduce((s, c) => s + c.fixed, 0) + Math.max(kill * 0.3, kill - walk * 0.5) };
+  };
+  let set = [], cur = cost(set), gain = 0;
+  let pool = [...cands];
+  if (ctx.live) { set = pool; pool = []; cur = cost(set); gain = set.reduce((s, c) => s + c.gain, 0); } // laufender Raid: alles zeigen, was hier geht
+  while (pool.length) {
+    let best = null;
+    const now = set.length ? gain / (overhead + cur.minutes) : 0;
+    for (const c of pool) {
+      const n = cost([...set, c]);
+      if (n.minutes > budget && set.length) continue;
+      const rate = (gain + c.gain) / (overhead + n.minutes);
+      if (!best || rate > best.rate) best = { c, n, rate };
+    }
+    if (!best || best.rate < now * 0.97) break; // kleiner Umweg ist ok, wenn dafuer mehr fertig wird
+    set.push(best.c); pool = pool.filter(c => c !== best.c); gain += best.c.gain; cur = best.n;
+  }
+  if (ctx.me) cur.r = route(set.flatMap(c => c.stops), ctx.me);
+  const minutes = Math.min(info.minutes, cur.minutes);
+  return {
+    key, picks: set, rest: pool, passive, route: cur.r, minutes, gain,
+    score: set.length ? 60 * (gain + passiveGain + mateGain) / (overhead + minutes) : 0,
+    finishes: set.filter(c => c.finishes), objectives: set.reduce((s, c) => s + c.parts.length, 0),
+  };
+}
+
+export function rankMaps(ctx, keys) {
+  return keys.map(k => planRaid(ctx, k)).filter(Boolean).sort((a, b) => b.score - a.score);
+}
+
+/** Mehrere Raids vorausplanen: Ergebnis anwenden, Folgequests freischalten, neu bewerten. */
+export function planSeries(ctx, base, prof, goal, pins, keys, n) {
+  const model = ctx.model;
+  const b = { ...base }, prog = { ...ctx.prog }, out = [], mates = (ctx.mates || []).map(m => ({ ...m, q: { ...m.q }, prog: { ...m.prog } }));
+  const advance = (o, frac, p) => { const l = left(o, p), won = frac >= 0.5 ? Math.max(1, Math.round(l * Math.min(1, frac))) : Math.max(1, Math.floor(l * frac)); p[o.id] = (p[o.id] || 0) + Math.min(l, won); };
+  let st = ctx.st;
+  for (let i = 0; i < n; i++) {
+    const values = questValues(model, st, goal, pins);
+    const top = rankMaps({ ...ctx, st, prog, values, mates }, keys)[0];
+    if (!top || !top.score) break;
+    const done = [];
+    for (const c of top.picks) {
+      const q = c.q;
+      for (const x of c.mates) { const m = mates.find(y => y.id === x.id); for (const { o, frac } of x.parts) advance(o, frac, m.prog); if (q.objectives.every(o => o.optional || !o.raid || !left(o, m.prog))) delete m.q[q.id]; }
+      if (!c.mine) continue; for (const { o, frac } of c.parts) advance(o, frac, prog);
+      if (q.objectives.every(o => o.optional || (o.raid ? left(o, prog) === 0 : !o.hard || left(o, prog) === 0))) { b[q.id] = { s: 'done', src: 'sim', t: 0 }; done.push(q); }
+      else if (!b[q.id] || b[q.id].s !== 'active') b[q.id] = { s: 'active', src: 'sim', t: 0 };
+    }
+    applyExclusions(model, b);
+    const before = st;
+    st = deriveStatus(model, b, prof);
+    out.push({ plan: top, done, unlocked: Object.keys(st).filter(id => st[id].s === 'available' && before[id].s === 'locked').map(id => model.quests[id]) });
+  }
+  return out;
+}
+
+/** Was vor dem Raid eingepackt werden muss. */
+export function packList(plan, prog) {
+  const bring = new Map(), keys = new Map(), gear = [];
+  for (const c of plan.picks) {
+    if (c.mine === false) continue; // Quests der Mitspieler: die packen selbst
+    for (const { o } of c.parts) {
+      if (o.bring.length) {
+        const id = o.bring[0], e = bring.get(id) || { id, n: 0, alt: o.bring.length - 1, quests: new Set() };
+        e.n += left(o, prog); e.quests.add(c.q.name); bring.set(id, e);
+      }
+      if (o.weapons.length || o.wearing.length) gear.push({ q: c.q, o });
+    }
+    for (const alt of c.q.keys[plan.key] || []) { const e = keys.get(alt[0]) || { id: alt[0], alt: alt.length - 1, quests: new Set() }; e.quests.add(c.q.name); keys.set(alt[0], e); }
+  }
+  return { bring: [...bring.values()], keys: [...keys.values()], gear };
+}
+
+/** Abzugebende Gegenstaende ueber alle passenden Quests. */
+export function neededItems(model, st, prog, states) {
+  const m = new Map();
+  for (const q of Object.values(model.quests)) {
+    if (!states.includes(st[q.id].s)) continue;
+    for (const o of q.objectives) {
+      if (o.type !== 'giveItem' || o.optional || !left(o, prog)) continue;
+      const k = o.items.slice(0, 4).join() + o.items.length + o.fir;
+      const e = m.get(k) || { items: o.items, fir: o.fir, n: 0, uses: [] };
+      e.n += left(o, prog); e.uses.push({ q, o }); m.set(k, e);
+    }
+  }
+  return [...m.values()].sort((a, b) => b.fir - a.fir || b.uses.length - a.uses.length);
+}
+export { left };

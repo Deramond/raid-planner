@@ -1,0 +1,62 @@
+# Funktionsvergleich mit TarkovTracker
+
+Stand: 25.12.2026. Grundlage waren die Seiten, Menüs und Einstellungen von TarkovTracker. Der Code hier ist selbst geschrieben; aus TarkovTracker (GPL-3.0) wurde nichts übernommen.
+
+## Vorhanden
+
+| Bereich | Umfang | Seite |
+|---|---|---|
+| Übersicht | Fortschritt für Quests, Kappa, Leuchtturmwärter, Hideout, Story und Prestige; nächste Quests mit Begründung; Kappa-Prognose; Aktivität; Verlauf; Bild zum Teilen | Übersicht |
+| Quests | Status-Reiter, Filter nach Händler, Karte, Art und Schlüssel, Sortierung, gespeicherte Filter, Merken, Ausblenden, Links, vorherige und folgende Quests, Zähler zurücksetzen | Quests |
+| Quest-Graph | Je Händler, Kappa, Leuchtturmwärter oder einzelne Kette; zwei Richtungen, Zoom | Quests > Graph |
+| Karten | Etagen, PMC-, Scav- und gemeinsame Ausgänge, Übergänge, Startpunkte, Bosse mit Chance, verschlossene Türen, Schalter, Waffen, Gefahrenzonen, BTR, Beute-Container nach Art; Farben je Quest oder Zielart; nummerierte Orte aller Quests ohne Überlagerung, Zielgebiete als Fläche, Quest-Vorschau beim Klick; automatische Kartenwahl per Screenshot; Vollbild, Koordinaten, Tastatur | Nächster Raid |
+| Story | 10 Kapitel mit Zielen, Bedingungen und Enden; ✦ führt zum Ort auf der Karte | Story |
+| Story-Marker | Violette ✦ nur für Schritte, die gerade dran sind; Umriss-✦ für Startorte noch nicht begonnener Kapitel (Filter „Startable story chapters“); Vorschau mit Hinweis | Next raid |
+| Story-Filter | Active: laufende Kapitel mit aktuellem Schritt; Can start: Kapitel, die sich beginnen lassen, mit Ort; All: alles | Story |
+| Route und optionale Route | Orange: bester Raid pro Minute. Blau gepunktet: führt ab dem Ende der Route durch alle übrigen Quests der Karte; unter Filter abschaltbar | Next raid |
+| Required items | Schlüssel, Ausrüstung und Mitbringsel für den Raid als Liste unter der Karte | Next raid |
+| Kill-Gebiete | Abschuss-Ziele mit Gebiet: Pistole und Fläche statt Nummer, kein Wegpunkt | Next raid |
+| Team | Position immer, Quests wahlweise; Mitspieler mit Blickrichtung und Spur auf der Karte, gemeinsame Kartenwertung, Route und nächste Raids; Tool als Zip für Mitspieler | Team |
+| Crafts | Rangliste nach Geld oder Crafting-Erfahrung pro Stunde, dazu je Station die drei besten Rezepte zum günstigen Leveln, mit Flohmarktpreisen (24-Stunden-Schnitt) von tarkov.dev | Crafts |
+| Quest-Menü | Seitenleiste neben der Karte ein- und ausklappbar | Next raid |
+| Gegenstände | Bedarf aus Quests und Hideout, Buchen auf den dringendsten Bedarf, Behalten oder Verkaufen, Preise bei Händlern, Herstellung, Tausch | Gegenstände |
+| Hideout | Stufen, Teile, Voraussetzungen, Herstellungen, Startstufen je Spielversion | Hideout |
+| Händler | Stufe und Ansehen berechnet, von Hand korrigierbar | Händler |
+| Prestige | Aus den Logs erkannt; Bedingungen, Belohnungen, Mitnahme-Fläche | Profil |
+| Archiv | Eingaben werden bei Prestige und Neustart archiviert und lassen sich zurückholen; Durchläufe im Vergleich | Profil |
+| Fertigkeiten, Erfolge | Eintragen oder aus dem tarkov.dev-Profil holen | Profil |
+| Log-Prüfung | Automatisch alle 4 Sekunden; Widersprüche, Spielversionen, Konten, Pause, Startdatum | Einstellungen |
+| Sicherungen | Täglich automatisch, von Hand, als Datei; vor jedem Zurücksetzen und Import | Einstellungen |
+| Import | Eigene Sicherung, TarkovTracker-Sicherung, tarkov.dev-Profil | Einstellungen |
+| Nachschlagen | Munition, Panzerplatten, Bosse, Saison-Modifikatoren, Links | Nachschlagen |
+| Bedienung | Suche über alles, Rückgängig, eigene Tastenkürzel, Privatmodus, Einrichtung, Stream-Overlay | überall |
+
+Zusätzlich, ohne Gegenstück bei TarkovTracker: Kartenempfehlung mit Punktzahl, Route und Packliste, Vorschau auf die nächsten sechs Raids, Raid-Uhr nach deinen Screenshots.
+
+## Anders gelöst
+
+- **Team:** ohne Anmeldung, nur mit Einladungscode. Verschlüsselt (AES-GCM, Schlüssel aus dem Code) über die öffentlichen MQTT-Vermittler EMQX und HiveMQ; ein eigener Vermittler ist möglich. Austausch über Dateien geht weiterhin.
+- **Story-Texte:** aus dem Wiki. Der Datensatz von TarkovTracker ist nicht öffentlich.
+- **Story-Orte:** von Hand in `web/storymap.js` gepflegt, da tarkov.dev sie nicht liefert. „Exact location“ stammt aus Türen, Ausgängen und Quest-Orten der Spieldaten, „Approximate location“ ist aus den Lagekarten im Wiki umgerechnet. Ziele ohne klaren Ort haben keinen Marker.
+- **Versteckte Quest-Bedingungen:** Welche Quests für manche Freischaltungen zählen, ist nicht öffentlich. Dafür gibt es „Im Spiel verfügbar“.
+
+## Fehlt
+
+- **Lager-Scan aus Screenshots** (Gegenstände per Bilderkennung zählen)
+- **Oberfläche in anderen Sprachen:** nur Englisch. Quest- und Gegenstandsnamen gibt es in 16 Sprachen.
+
+## Entfällt, weil das Tool lokal läuft
+
+Anmeldung, Cloud-Abgleich, API-Schlüssel, Discord-Verknüpfung, Ranglisten, öffentliche Profile, Unterstützer- und Verwaltungsseiten.
+
+## Aufbau für neue Funktionen
+
+- `server/Server.cs`: Logs, Screenshots, Zwischenspeicher, Sicherungen
+- `web/core.js`: Zustand, Laden, Berechnen, Speichern; Änderungen immer über `edit()`, damit Rückgängig funktioniert
+- `web/logic.js`: Quest-Status und Raid-Planung; `web/progress.js`: Prestige, Hideout, Gegenstände, Story
+- `web/relay.js`: verschlüsselte Verbindung; `web/team.js`: Stand senden, prüfen, ablegen
+- `web/crafts.js`: Bewertung der Crafts
+- `web/api.js`, `web/logparse.js`: Web-Version, liest Logs und Screenshots im Browser und speichert dort
+- `.github/workflows/pages.yml`: veröffentlicht `web` bei jedem Push auf GitHub Pages
+- `web/v_*.js`: je Ansicht eine Datei mit `view`, `act` (Klicks) und `chg` (Eingaben)
+- `web/tests.html`: Tests, im Browser unter `/tests.html`

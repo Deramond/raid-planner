@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Tests: Raid-Planer</title></head><body><pre id="out">laufen …</pre>
+<script type="module">
+import * as L from './logic.js';
+import * as F from './progress.js';
+import { unproject, spread, LOOT } from './mapview.js';
+import { MAPS, project, presetToMap } from './maps.js';
+import { convert, wikiTitle } from './wiki.js';
+import * as R from './relay.js';
+import { clean } from './team.js';
+import * as K from './crafts.js';
+import { parseLogs, sessionTime, SHOT } from './logparse.js';
+const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'OK    ' : 'FEHLER'} ${n} ${c ? '' : x}`);
+const map = (id, n) => ({ id, normalizedName: n, raidDuration: 40, bosses: [], extracts: [] });
+const T = (id, o = {}) => ({ id, trader: 't', minPlayerLevel: 1, factionName: 'Any', taskRequirements: [], traderRequirements: [], failConditions: [], objectives: [], experience: 0, ...o });
+const V = (id, m, x = 0) => ({ id, type: 'visit', maps: [m], zones: [{ map: m, position: { x, y: 0, z: 0 } }] });
+const req = (task, ...status) => ({ task, status: status.length ? status : ['complete'] });
+const mk = ts => L.buildModel({ tasks: Object.fromEntries(ts.map(t => [t.id, t])) }, (k, d) => d, { maps: [map('W', 'woods'), map('C', 'customs'), map('F', 'factory'), map('FN', 'night-factory')] });
+const P = { level: 10, traders: {}, faction: 'USEC' };
+const plan = (M, base, prog = {}, goal = 'unlock', pins = []) => { const st = L.deriveStatus(M, base, P); return { st, r: L.rankMaps({ model: M, st, prog, values: L.questValues(M, st, goal, pins), mode: 'pve' }, ['woods', 'customs']) }; };
+{
+  const M = mk([T('a'), T('b', { taskRequirements: [req('a')] }), T('c', { taskRequirements: [req('b')] }), T('d', { taskRequirements: [req('c')], minPlayerLevel: 20 })]);
+  let { base } = L.resolveBase(M, [{ t: 1, k: 'started', q: 'c' }], {});
+  ok('Vorgänger werden abgeleitet', base.a.s === 'done' && base.b.s === 'done' && base.c.s === 'active');
+  ok('Gesperrt nennt Quest und Level', L.deriveStatus(M, base, P).d.why.map(w => w.k).join() === 'quest,level');
+  base = L.resolveBase(M, [{ t: 1, k: 'started', q: 'a' }, { t: 5, k: 'done', q: 'a' }], {}).base;
+  ok('Folgequest wird verfügbar', L.deriveStatus(M, base, P).b.s === 'available');
+  ok('Handeingabe schlägt älteres Log', L.resolveBase(M, [{ t: 1, k: 'done', q: 'a' }], { a: { s: 'active', t: 2 } }).base.a.s === 'active');
+  ok('Neueres Log schlägt Handeingabe', L.resolveBase(M, [{ t: 3, k: 'done', q: 'a' }], { a: { s: 'active', t: 2 } }).base.a.s === 'done');
+  ok('Zurücksetzen macht wieder verfügbar', L.deriveStatus(M, L.resolveBase(M, [{ t: 1, k: 'done', q: 'a' }], { a: { s: 'open', t: 2 } }).base, P).a.s === 'available');
+  ok('Reset-Datum ignoriert ältere Ereignisse', !L.resolveBase(M, [{ t: 1, k: 'done', q: 'a' }], {}, 2).base.a);
+  const ev = [['started', 'a', 1], ['done', 'a', 2], ['started', 'b', 3], ['done', 'b', 4], ['started', 'c', 5], ['started', 'a', 9e6], ['started', 'b', 9e6 + 5]].map(([k, q, t]) => ({ k, q, t }));
+  const last = r => r[r.length - 1];
+  ok('Profil-Neustart wird erkannt', last(F.findRuns(M, ev)).start === 9e6 && !L.resolveBase(M, ev, {}, 9e6).base.c);
+  ok('Einzelne Wiederholung ist kein Neustart', last(F.findRuns(M, ev.slice(0, 6))).start === 0);
+  const pr = F.findRuns(M, ev, [{ t: 8.9e6, why: 'prestige' }]);
+  ok('Prestige aus dem Log setzt die Grenze', pr.length === 2 && pr[1].start === 8.9e6 && pr[1].why === 'prestige' && pr[0].end === 8.9e6);
+  ok('Prestige ohne spätere Ereignisse zählt auch', last(F.findRuns(M, ev, [{ t: 2e7, why: 'prestige' }])).start === 2e7);
+  ok('Durchlauf-Werte', F.runStats(M, pr[0], ev, [{ start: 5, end: 60005, key: 'woods' }]).done === 2 && F.runStats(M, pr[1], ev, []).done === 0);
+  ok('Unbekannte Quests werden gezählt', L.resolveBase(M, [{ t: 1, k: 'done', q: 'zz' }], {}).unknown === 1);
+}
+{
+  const M = mk([T('a', { failConditions: [{ type: 'taskStatus', task: 'b', status: ['complete'] }] }), T('b'), T('u', { factionName: 'BEAR' })]);
+  const st = L.deriveStatus(M, L.resolveBase(M, [{ t: 1, k: 'done', q: 'b' }], {}).base, P);
+  ok('Alternative Quest ist ausgeschlossen', st.a.s === 'failed'); ok('Andere Fraktion ist versteckt', st.u.s === 'hidden');
+}
+{
+  const M = mk([T('a', { objectives: [V('a1', 'W')] }), T('b', { objectives: [V('b1', 'C', 10)] }), T('c', { objectives: [V('c1', 'C', 30)] })]);
+  const act = { a: { s: 'active' }, b: { s: 'active' }, c: { s: 'active' } };
+  ok('Karte mit mehr Quests gewinnt', plan(M, act).r[0].key === 'customs');
+  ok('Erledigte Ziele zählen nicht mehr', plan(M, act, { b1: 1, c1: 1 }).r[0].key === 'woods');
+  ok('Ziel-Quest wird bevorzugt', plan(M, act, { c1: 1 }, 'unlock', ['a']).r[0].key === 'woods');
+}
+{
+  const M = mk([T('a', { objectives: [V('a1', 'W')] }), T('b', { objectives: [V('b1', 'C'), { id: 'k1', type: 'shoot', count: 5, targetNames: ['Any'], maps: ['C'], zones: [{ map: 'C', position: { x: 9, y: 0, z: 0 } }] }] })]), st = L.deriveStatus(M, { a: { s: 'active' } }, P);
+  const ctx = { model: M, st, prog: {}, values: { a: { value: 1 } }, mode: 'pve' }, mates = [{ id: 'm', q: { a: [1, 1], b: [5, 1] }, prog: {} }], solo = L.planRaid(ctx, 'woods'), duo = L.planRaid({ ...ctx, mates }, 'woods');
+  ok('Gemeinsame Quest: ein Wegpunkt, doppelter Nutzen', duo.picks.length === 1 && duo.route.order.length === 1 && duo.gain === 2 * solo.gain && duo.minutes === solo.minutes);
+  const c = L.planRaid({ ...ctx, mates }, 'customs'); ok('Quest eines Mitspielers wird eingeplant', c.picks.length === 1 && !c.picks[0].mine && c.picks[0].mates[0].id === 'm');
+  ok('Abschüsse im Gebiet sind kein Wegpunkt', c.route.order.length === 1 && c.route.order[0].stop.o.id === 'b1');
+  { const st2 = L.deriveStatus(M, { a: { s: 'active' }, b: { s: 'active' } }, P), A = { model: M, st, prog: {}, values: { a: { value: 1 } }, mode: 'pve', mates: [{ id: 'm', q: { b: [5, 1] }, prog: {} }] }, B = { model: M, st: { ...st2 }, prog: {}, values: { b: { value: 5 } }, mode: 'pve', mates: [{ id: 'n', q: { a: [1, 1] }, prog: {} }] }, s = x => L.rankMaps(x, ['woods', 'customs']).map(r => r.key + r.score.toFixed(6)).join(); ok('Beide Spieler sehen dieselbe Kartenwertung', s(A) === s(B), s(A) + ' / ' + s(B)); }
+  ok('Eigene Packliste ohne fremde Quests', !L.packList(c, {}).bring.length); ok('Teamplan führt zur Karte mit mehr Nutzen', L.rankMaps({ ...ctx, mates }, ['woods', 'customs'])[0].key === 'customs' && L.rankMaps(ctx, ['woods', 'customs'])[0].key === 'woods');
+  L.planSeries({ ...ctx, mates }, { a: { s: 'active' } }, P, 'unlock', [], ['woods', 'customs'], 4); ok('Mehr-Raid-Plan verändert Mitspieler nicht', !Object.keys(mates[0].prog).length && Object.keys(mates[0].q).length === 2);
+}
+{
+  const d = '2026-12-25 09:0', q = 'a'.repeat(24), app = [`${d}0:00.000|1|Info|application|Session mode: Pve`, `${d}1:00.000|1|Info|application|scene preset path:maps/customs_preset.bundle`, `${d}1:10.000|1|Info|application|x Ip: 1.2.3.4, Port: 17000, Location: bigmap, Sid: EU-DE02G014`, `${d}2:00.000|1|Info|application|GameStarted:`, `${d}9:00.000|1|Info|application|PrepareSelectedProfileLocally ProfileId:abc AccountId:77`, ''].join('\n');
+  const r = parseLogs(app, `${d}5:00.000|1|Info|push|Got notification | ChatMessageReceived\r\n{\n  "message": {\n    "type": 12,\n    "templateId": "${q} successMessageText"\n  }\n}\n`, ''), x = r.raids[0];
+  ok('Web-Ausgabe liest Logs', r.mode === 'pve' && r.account === '77' && r.raids.length === 1 && x.p === 'customs_preset' && x.end - x.start === 420000 && x.srv === 'EU-DE02G014 1.2.3.4:17000' && r.events.length === 1 && r.events[0].k === 'done' && r.events[0].q === q && r.events[0].m === 'pve', JSON.stringify(r));
+  ok('Sitzungen nach Zeit, Position aus dem Namen', sessionTime('log_2026.12.25_9-05-03_1.0') < sessionTime('log_2026.12.25_10-05-03_1.0') && SHOT.exec('2026-12-25[09-01]_1.5, 2.0, -3.0_0.0, 0.7, 0.0, 0.7_12.50 (0).png')[3] === '-3.0' && !SHOT.test('2026-12-25[09-01] (0).png'));
+}
+{
+  const R3 = (id, station, xpHour, perHour, o = {}) => ({ id, product: id, c: { station }, xpHour, perHour, xp: 5, profit: 1, time: 3600, missing: [], ...o }), b = K.bestPerStation([R3('a', 's', 9, 1), R3('b', 's', 5, 5), R3('c', 's', 1, 9), R3('d', 's', 6, 6), R3('e', 's', 99, 99, { missing: [1] }), R3('f', 't', 1, -5)]);
+  ok('Günstig leveln: Top 3 je Station, gut in beidem', b.length === 2 && b[0].station === 's' && b[0].top[0].id === 'd' && b[0].top[1].id === 'b' && b[0].top.length === 3 && b[1].top.length === 1 && b[1].xpHour === 0, JSON.stringify(b.map(x => x.top.map(y => [y.id, y.score]))));
+}
+{
+  const code = R.newCode(), k = await R.lock(code), other = await R.lock(R.newCode()), box = await k.seal({ x: 'ä' });
+  ok('Einladungscode wird gelesen', R.parseCode(' Code: ' + code.toLowerCase().replace(/-/g, ' ') + ' ').code === code && R.parseCode(code + '@wss://a.b/c').relay === 'wss://a.b/c' && !R.parseCode(code.slice(0, -1)));
+  ok('Nur der richtige Code entschlüsselt', (await k.open(box)).x === 'ä' && k.topic !== other.topic && await other.open(box).then(() => false, () => true));
+  const p = R.packet(0x30, new Uint8Array(300)), two = new Uint8Array(p.length * 2); two.set(p); two.set(p, p.length); const r = R.unpack(two.slice(0, -5));
+  ok('Angefangene Pakete warten auf den Rest', r.list.length === 1 && r.list[0].body.length === 300 && r.rest.length === p.length - 5);
+  const m = clean({ v: 1, id: '0123456789abcdef', n: 'x'.repeat(99), c: 99, m: '__proto__', map: 'constructor', me: [1, 2, 3, 4, 5], q: { zz: [1, 1] } }); ok('Fremde Daten werden geprüft', m.name.length === 24 && m.mode === 'regular' && !m.map && !m.me && !Object.keys(m.q).length && clean({ v: 1, id: '<b>' }) === null);
+}
+{
+  const I = (id, avg, sell, o = {}) => ({ id, types: [], base: avg, avg, low: 0, offers: 50, buy: [], sell: sell ? { t: 't', p: sell } : null, ...o });
+  const items = { in: I('in', 1000, 0, { buy: [{ t: 't', p: 600, l: 2 }] }), out: I('out', 10000, 9500), tool: I('tool', 5e5), x: I('x', 0) }, C = (id, item, dur, need, o = {}) => ({ id, station: 's', level: 1, duration: dur, requiredItems: need, productItem: { item, count: 1 }, ...o });
+  const crafts = [C('a', 'out', 3600, [{ item: 'in', count: 2 }, { item: 'tool', count: 1, attributes: { tool: true } }]), C('b', 'in', 7200, [{ item: 'out', count: 1 }]), C('c', 'out', 60, [{ item: 'x', count: 1 }]), C('q', 'out', 1, [], { requiredQuestItems: [{}] })];
+  const go = o => K.rateCrafts(crafts, { items, st: {}, traders: { t: 1 }, levels: { s: 1 }, edition: 1, skill: 0, flea: true, ...o }), [a, b, c, none] = go();
+  ok('Gebühr am Flohmarkt', K.fleaFee(10000, 10000) === 1000); ok('Gewinn: Werkzeug zählt nicht, Händler schlägt Flohmarkt nach Gebühr', a.profit === 7500 && a.sell.at === 't' && !none, JSON.stringify([a.profit, a.sell]));
+  ok('Händler-Einkauf erst ab passender Stufe', go({ traders: { t: 2 } })[0].cost === 1200); ok('Ohne Preis kein Gewinn', c.profit === null && c.missing.length === 1); ok('Fertigkeit verkürzt', go({ skill: 40 })[0].time === 3600 * 0.7);
+  ok('Erfahrung pro Stunde bevorzugt kurze Crafts mit Partner', K.rankCrafts([a, b, c], 'xp')[2].id === 'c' && K.rankCrafts([a, b, c], 'xp')[0].mate && Math.abs(K.rankCrafts([a, b], 'xp')[0].xpHour - (10 + 1.5 * 3 / 8) / 3) < 1e-9 && K.rankCrafts([a], 'xp')[0].xpHour === 0); ok('Geld zuerst nach Gewinn', K.rankCrafts([b, c, a], 'money')[0].id === 'a');
+}
+{
+  const M = mk([T('a', { objectives: [V('a1', 'W')] }), T('b', { objectives: [V('b1', 'C')] }), T('b2', { taskRequirements: [req('b')], objectives: [V('b21', 'W')] }), T('b3', { taskRequirements: [req('b')] })]);
+  const { st, r } = plan(M, { a: { s: 'active' }, b: { s: 'active' } });
+  ok('Freischaltungen erhöhen den Wert', r[0].key === 'customs');
+  const both = { model: M, st: { ...st, b2: { s: 'available' } }, prog: {}, mode: 'pve' }; both.values = L.questValues(M, both.st, 'unlock');
+  ok('Im Raid zählen nur angenommene Quests', L.planRaid({ ...both, live: true }, 'woods').picks.map(c => c.q.id).join() === 'a');
+  const ctx = { model: M, st, prog: {}, mode: 'pve' }, s = L.planSeries(ctx, { a: { s: 'active' }, b: { s: 'active' } }, P, 'unlock', [], ['woods', 'customs'], 5);
+  ok('Mehr-Raid-Plan nutzt freigeschaltete Quests', s.length === 2 && s[1].plan.picks.length === 2, JSON.stringify(s.map(x => [x.plan.key, x.plan.picks.length])));
+  ok('Simulation verändert echten Fortschritt nicht', Object.keys(ctx.prog).length === 0);
+}
+{
+  const stops = [0, 300, 100, 200].map(x => ({ points: [{ x, z: 0 }] })); ok('Route ist die kürzeste', Math.abs(L.route(stops).meters - 300) < 1e-6);
+  const M = mk([T('a', { objectives: [{ id: 'k', type: 'shoot', count: 5, targetNames: ['Any'], maps: [] }] })]); ok('Ziel ohne Karte läuft überall mit', plan(M, { a: { s: 'active' } }).r.every(r => r.passive.length === 1 && !r.picks.length));
+}
+{
+  const M = mk([T('a', { otherRequirements: [{ type: 'globalVariable', variableId: 'v', compareMethod: '>=', value: 3 }] }), T('b', { otherRequirements: [{ type: 'globalVariable', variableId: 'v', compareMethod: '>=', value: 5 }] }), T('c', { otherRequirements: [{ type: 'globalVariable', variableId: 'v', compareMethod: '>=', value: 1 }] })]);
+  const base = { a: { s: 'active' } }, st = L.deriveStatus(M, base, { ...P, ...L.inferProfile(M, base) });
+  ok('Versteckte Zähler: erreicht = offen, darüber = gesperrt', st.c.s === 'available' && st.b.s === 'locked');
+}
+{
+  const me = L.parseShot({ t: 1, v: [0, 0, 0, 0, 0, 0, 1, 16.5] }), east = L.parseShot({ t: 1, v: [0, 0, 0, 0, Math.SQRT1_2, 0, Math.SQRT1_2, 7.2] });
+  ok('Blickrichtung und Spielzeit', Math.abs(me.fz - 1) < 1e-9 && Math.abs(east.fx - 1) < 1e-9 && me.clock === '16:30' && east.clock === '07:12');
+  ok('Richtungsangaben', L.bearing(me, { x: 0, y: 5, z: 10 }).dir === 'straight ahead' && L.bearing(me, { x: 10, z: 0 }).dir === 'right' && L.bearing(me, { x: -10, z: 0 }).dir === 'left' && L.bearing(east, { x: -10, z: 0 }).dir === 'behind you' && L.bearing(me, { x: 0, y: 5, z: 10 }).up === 5);
+  const r = L.route([0, 100, 300].map(x => ({ points: [{ x, z: 0 }] })), { x: 320, z: 0 });
+  ok('Route startet beim Spieler', r.order[0].p.x === 300 && Math.abs(r.meters - 320) < 1e-6);
+  const h = convert('<div class="mw-parser-output"><h2><span id="Rewards">R</span></h2><p>weg</p><h2><span id="Guide">Guide</span></h2><p onclick="x()">Geh <a href="javascript:alert(1)">hier</a> zu <a href="/wiki/Woods">Woods</a><script>alert(1)<\/script><img width="300" src="https://boese.test/a.png"><img width="300" data-src="https://static.wikia.nocookie.net/a/b.png/revision/latest?cb=1"></p><h2>Ende</h2><p>auch weg</p></div>');
+  ok('Wiki-Text wird bereinigt', h.includes('/wiki/Woods') && h.includes('2 pictures') && !/javascript|script|onclick|boese|weg|<img/.test(h), h);
+  ok('Nur Wiki-Adressen werden geladen', wikiTitle('https://escapefromtarkov.fandom.com/wiki/First_in_Line') === 'First_in_Line' && wikiTitle('https://boese.test/wiki/x') === null);
+}
+{
+  ok('Prestige zählt ab bekanntem Stand weiter', F.prestigeLevel({ v: 2, t: 10 }, [5, 11]).v === 3 && F.prestigeLevel(null, [1, 2, 3]).v === 3 && F.prestigeLevel({ v: 6, t: 0 }, [1]).v === 6);
+  ok('Handeingabe und Log zählen Prestige nicht doppelt', F.mergeTimes([1e9], [1e9 + 5000, 2e9]).length === 2);
+  const lv = [1000, 3017, 4415].map((exp, i) => ({ level: i + 1, exp })); ok('Level aus Erfahrung', F.levelFromXp(999, lv) === 1 && F.levelFromXp(1000, lv) === 1 && F.levelFromXp(4017, lv) === 2 && F.levelFromXp(8432, lv) === 3);
+  const tr = { tiers: [{ level: 1, requiredPlayerLevel: 1, requiredReputation: 0 }, { level: 2, requiredPlayerLevel: 15, requiredReputation: 0.2 }] }; ok('Händlerstufe', F.loyalty(tr, 15, 0.2) === 2 && F.loyalty(tr, 14, 1) === 1 && F.loyalty(tr, 20, 0.1) === 1);
+  const s = [{ id: 'g', key: 'gen', max: 1, levels: [{ level: 1, items: [], stations: [], skills: [], traders: [] }] }, { id: 'w', key: 'werk', max: 1, levels: [{ level: 1, items: [{ id: 'i', item: 'x', n: 2 }], stations: [{ id: 'g', v: 1 }], skills: [], traders: [] }] }];
+  ok('Hideout: gesperrt, fehlend, ausbaubar', F.hideoutState(s, {}, {}, {}).w.s === 'locked' && F.hideoutState(s, { g: 1 }, {}, {}).w.s === 'items' && F.hideoutState(s, { g: 1 }, { i: 2 }, {}).w.s === 'ready' && F.hideoutState(s, { g: 1 }, {}, {}).g.s === 'maxed');
+  const u = [{ st: 'locked', fir: true, have: 0, n: 1, id: 1 }, { st: 'active', fir: false, have: 0, n: 1, id: 2 }, { st: 'active', fir: true, have: 1, n: 1, id: 3 }]; ok('Funde gehen an den dringendsten Bedarf', F.nextOpenNeed(u).id === 2 && F.nextOpenNeed(u, true).id === 3);
+  ok('Behalten oder verkaufen', F.keepVerdict('x', [{ items: ['x'], fir: true, n: 3, have: 1 }, { items: ['x', 'y'], fir: false, n: 1, have: 0 }]).fir === 2);
+  const c = F.parseStory('<div class="mw-parser-output"><h2><span id="Requirements">R</span></h2><p>Level 5</p><h2><span id="Objectives">O</span></h2><ul><li>Go to <a title="Woods">Woods</a><ul><li>Look (Optional)</li></ul></li></ul><p><b>If you hand it over</b></p><ul><li>A</li></ul><p><b>If you keep it</b></p><ul><li>B</li></ul><h2><span id="Guide">G</span></h2><ul><li>nein</li></ul></div>', t => (t === 'Woods' ? 'woods' : null));
+  ok('Story-Ziele werden gelesen', c.steps.length === 4 && c.steps[0].maps[0] === 'woods' && c.steps[1].opt && c.steps[1].depth === 1 && c.groups.length === 2 && c.groups[0].cluster === c.groups[1].cluster && c.req === 'Level 5', JSON.stringify(c));
+  const { SPOTS, leaf } = await import('./storymap.js'), { MAPS: MM } = await import('./maps.js'), miss = [], out = []; let located = 0, steps = 0;
+  for (const [page, name] of F.CHAPTERS) { const id = F.slug(name), j = await (await fetch('/api/wiki/' + encodeURIComponent(page))).json(), st = F.parseStory(j.parse.text).steps, keys = new Set(st.map(s => leaf(s.key))), have = new Set((SPOTS[id] || []).flatMap(r => r[0])); steps += st.length; located += st.filter(s => have.has(leaf(s.key))).length; miss.push(...[...have].filter(k => !keys.has(k)).map(k => id + ': ' + k)); for (const [, sp] of SPOTS[id] || []) for (const s of sp) { const [[a, b], [c2, d]] = MM[s.map].bounds; if (s.p.x < Math.min(a, c2) || s.p.x > Math.max(a, c2) || s.p.z < Math.min(b, d) || s.p.z > Math.max(b, d)) out.push(id + ' ' + s.map + ' ' + s.hint); } }
+  ok(`Story-Orte passen zu den Wiki-Zielen (${located} von ${steps})`, !miss.length, miss.join(', ')); ok('Story-Orte liegen auf der Karte', !out.length, out.join(', '));
+  { const t = (key, opt, depth, group) => ({ key, text: key, opt: !!opt, depth: depth || 0, group: group || null, maps: [], spots: [] }), ch = { id: 'x', groups: [{ key: 'g1', cluster: 1, text: '' }, { key: 'g2', cluster: 1, text: '' }], steps: [t('a'), t('b'), t('b1', 0, 1), t('b1o', 1, 1), t('b2', 0, 1), t('o', 1), t('c'), t('d', 0, 0, 'g1'), t('e', 0, 0, 'g2'), t('f')] }, is = (m, s = {}) => { const r = F.activeSteps(ch, m, s); return r.steps.map(x => x.key).join() + '|' + r.ask.map(x => x.key).join(); };
+    ok('Story: nur aktive Schritte', is({}) === 'a|' && is({ a: 1 }) === 'b,b1,b1o|' && is({ a: 1, b: 1, b1: 1 }) === 'b2|' && is({ a: 1, b: 1, b1: 1, b2: 1 }) === 'o,c|', [is({}), is({ a: 1 }), is({ a: 1, b: 1, b1: 1 }), is({ a: 1, b: 1, b1: 1, b2: 1 })].join(' / '));
+    ok('Story: außer der Reihe abgehakt', is({ c: 1 }).startsWith('a|') && is({ b: 1, b1: 1, b2: 1 }) === 'a,o,c|' && is({ a: 1, b1: 1 }) === 'b,b1o,b2|', [is({ c: 1 }), is({ b: 1, b1: 1, b2: 1 }), is({ a: 1, b1: 1 })].join(' / '));
+    const m = { a: 1, b: 1, b1: 1, b2: 1, c: 1 }; ok('Story: Bedingung vor dem nächsten Schritt', is(m) === '|g1,g2' && is(m, { g2: 'y' }) === 'e|' && is(m, { g1: 1, g2: 1 }) === 'f|', [is(m), is(m, { g2: 'y' }), is(m, { g1: 1, g2: 1 })].join(' / '));
+    const l = ['tour', 'falling-skies', 'the-ticket', 'batya'].map(id => ({ id, groups: [], steps: [t('talk-to-mechanic'), t('z')] })), ph = (m) => l.map(c => F.chapterPhase(c, l, m, {})).join(); ok('Story: startbare Kapitel', ph({}) === 'active,locked,locked,start' && ph({ tour: { 'talk-to-mechanic': 1 }, batya: { _start: 1 } }) === 'active,start,locked,active' && ph({ 'falling-skies': { _done: 1 } }) === 'active,done,start,start', ph({})); }
+  ok('Story: nicht gewählter Weg zählt nicht', F.chapterState(c, { [c.steps[0].key]: 1, [c.steps[2].key]: 1 }, { [c.groups[1].key]: 1 }).complete && !F.chapterState(c, {}, {}).complete && F.chapterState(c, {}, {}).total === 1 && F.chapterState(c, { [c.steps[0].key]: 1 }, {}).undecided === 2);
+  const p = F.parsePlayer({ info: { experience: 4500, side: 'Bear', memberCategory: 2, prestigeLevel: 3 }, skills: { Common: [{ Id: 'Endurance', Progress: 1250 }, { Id: 'BotReload', Progress: 900 }] } }, lv); ok('Profil-Import', p.level === 2 && p.prestige === 3 && p.edition === 4 && p.skills.Endurance === 12 && !p.skills.BotReload && F.parsePlayer({}, lv) === null);
+  const M = mk([T('a', { objectives: [V('a1', 'W')] })]); M.hideout = s; const b = F.parseTrackerBackup({ pve: { level: 9, taskCompletions: { a: { complete: true, timestamp: 5 }, zz: { complete: true } }, hideoutModules: { 'w-1': { complete: true } } } }, M); ok('TarkovTracker-Import', b.pve.manual.a.s === 'done' && !b.pve.manual.zz && b.pve.hide.w === 1 && b.pve.level === 9 && F.parseTrackerBackup({ x: 1 }, M) === null);
+  ok('Raid-Uhr wird aus Screenshots gemessen', F.clockOffset(1798156106000, 22.65) === 0 && F.clockOffset(1798156106000, 1.65) === 3 * 36e5 && F.clockOffset(1798156106000, 22.2) === null);
+  ok('Etagen', F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 5, y: 6, z: 5 }).n === '2' && F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 50, y: 6, z: 5 }) === null);
+  for (const k of Object.keys(MAPS)) { const [a, z] = unproject(k, ...project(k, 123.4, -56.7)); if (Math.abs(a - 123.4) > 1e-6 || Math.abs(z + 56.7) > 1e-6) ok('Koordinaten ' + k, false, `${a} ${z}`); }
+}
+ok('Log-Kartennamen werden erkannt', presetToMap('city_preset') === 'streets-of-tarkov' && presetToMap('icebreaker_preset') === 'icebreaker' && presetToMap('terminal_preset') === 'terminal' && presetToMap('labyrinth_preset') === 'the-labyrinth');
+
+// Echte Daten: beide Modi
+const j = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return r.json(); };
+const logs = await j('/api/logs');
+for (const mode of ['regular', 'pve']) {
+  const [t, m] = await Promise.all([j(`/api/data/${mode}/tasks`), j(`/api/data/${mode}/maps`)]), M = L.buildModel(t.data, (k, d) => d, m.data), qs = Object.values(M.quests);
+  ok(`${mode}: alle Quests geladen (${qs.length})`, qs.length === Object.keys(t.data.tasks).length && qs.length > 400);
+  ok(`${mode}: alle Karten bekannt`, Object.keys(M.info).every(k => MAPS[k]), Object.keys(M.info).join());
+  const kinds = new Set(Object.values(LOOT).flatMap(g => Object.keys(g[3]))), loot = Object.values(M.info).flatMap(i => i.loot), lost = loot.filter(l => !kinds.has(M.lootKind[l.lootContainer]));
+  ok(`${mode}: alle Beute-Container zugeordnet (${loot.length})`, loot.length > 5000 && !lost.length, [...new Set(lost.map(l => M.lootKind[l.lootContainer] || l.lootContainer))].join());
+  const sp = spread([[0, 0], [0, 0], [1, 1], [5, 0], [100, 100], [101, 100], [3, 3], [2, 2]], 23); ok(`${mode}: Kartennummern überdecken sich nicht`, sp.every((a, i) => sp.every((b, j) => i === j || Math.hypot(a[0] - b[0], a[1] - b[1]) > 22)));
+  const named = qs.flatMap(q => q.objectives).filter(o => o.type === 'extract' && o.exit && !o.anywhere && !/V-Ex_light/.test(o.exit) /* fehlt bei tarkov.dev */); ok(`${mode}: benannte Ausgänge haben einen Ort`, named.length > 8 && named.every(o => o.maps.every(k => o.extra[k] || o.points[k])), named.filter(o => !o.maps.every(k => o.extra[k] || o.points[k])).map(o => o.exit).join());
+  const outpost = M.quests['60e71b9bbd90872cb85440f3'].objectives[0]; ok(`${mode}: Flächen von Capturing Outposts`, outpost.areas.customs?.length === 1 && outpost.areas.shoreline?.length === 1 && outpost.areas.woods?.length === 1, JSON.stringify(Object.keys(outpost.areas)));
+  let off = 0, all = 0; for (const q of qs) for (const o of q.objectives) for (const k in o.points) for (const p of o.points[k]) { all++; const [a, b] = MAPS[k].bounds.map(c => project(k, ...c)), [x, y] = project(k, p.x, p.z), pad = 12; if (x < Math.min(a[0], b[0]) - pad || x > Math.max(a[0], b[0]) + pad || y < Math.min(a[1], b[1]) - pad || y > Math.max(a[1], b[1]) + pad) off++; }
+  ok(`${mode}: Zielpunkte liegen auf der Karte (${all})`, off / all < 0.02, off + ' außerhalb');
+  const all0 = logs.events.filter(e => e.m === mode), run = F.findRuns(M, all0, logs.prestiges.filter(p => p.m === mode).map(p => ({ t: p.t, why: 'prestige' }))).pop().start, ev = all0.filter(e => e.t >= run), { base } = L.resolveBase(M, ev, {}), inf = L.inferProfile(M, base), st = L.deriveStatus(M, base, { ...inf, faction: '' });
+  const latest = {}; for (const e of ev) if (M.quests[e.q]) latest[e.q] = e.k;
+  const want = { started: 'active', done: 'done', failed: 'failed' }, bad = Object.keys(latest).filter(i => st[i].s !== want[latest[i]]);
+  res.push(`       ${mode}: ${bad.length} Quests weichen vom letzten Log-Ereignis ab (durch Folgequests überholt)`);
+  const t0 = performance.now(), ctx = { model: M, st, prog: {}, values: L.questValues(M, st, 'unlock'), mode }, r = L.rankMaps(ctx, Object.keys(M.info)), t1 = performance.now();
+  const s = L.planSeries(ctx, base, { ...inf, faction: '' }, 'unlock', [], Object.keys(M.info), 6), t2 = performance.now();
+  ok(`${mode}: Rangliste ist sauber`, r.every(x => Number.isFinite(x.score) && x.minutes <= M.info[x.key].minutes));
+  ok(`${mode}: schnell genug (${Math.round(t1 - t0)} ms Rangliste, ${Math.round(t2 - t1)} ms Raid-Plan)`, t2 - t0 < 1500);
+  res.push('       Durchlauf seit ' + (run ? new Date(run).toLocaleString('de-DE') : 'Beginn')); const c = {}; for (const x of Object.values(st)) c[x.s] = (c[x.s] || 0) + 1; res.push(`       ${mode}: ${JSON.stringify(c)} Level>=${inf.level} Top: ${r.slice(0, 4).map(x => `${x.key} ${x.score.toFixed(1)} (${x.picks.length}/${Math.round(x.minutes)}min)`).join(', ')} | Plan: ${s.map(x => x.plan.key).join(' > ')}`);
+}
+document.getElementById('out').textContent = res.join('\n') + `\n\n${res.filter(x => x.startsWith('FEHLER')).length} Fehler`;
+</script></body></html>

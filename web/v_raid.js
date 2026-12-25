@@ -1,0 +1,177 @@
+// Ansicht "Naechster Raid": Rangliste, Karte mit nummerierten Orten, Route, Packliste, Live-Position.
+import * as L from './logic.js';
+import { S, D, ui, per, mode, mpref, shots, save, story, squad, mateOf, teamList, elsewhere, MAPPREFS } from './core.js';
+import { MAPS } from './maps.js';
+import { mountMap, pinColor, PALETTES, typeName } from './mapview.js';
+import { chapterPhase, activeSteps, gameClock } from './progress.js';
+import { $, esc, many, num, when, icon, objRow, star, questInfo, traderName, avatar, ext, opt, badge, mateRow, agoTag, ago, dot, STATUS } from './ui.js';
+
+const planOf = key => (D.live?.key === key && D.livePlan) || D.rank.find(r => r.key === key);
+const shown = q => !mpref('hide').includes(q.id);
+export const raidKey = () => (ui.map && D.rank.some(r => r.key === ui.map) && ui.map) || (S.prefs.autoMap !== 'off' && D.live && D.livePlan && D.live.key) || D.rank[0]?.key;
+const short = k => MAPS[k].name.replace(/^The /, '').replace(' of Tarkov', '');
+
+const inPhase = f => (story.list || []).filter(c => chapterPhase(c, story.list, per('story'), per('skip')) === f);
+/** Story-Schritte, die gerade dran sind und auf dieser Karte spielen. */
+export const storyHere = key => inPhase('active').flatMap(c => activeSteps(c, per('story')[c.id], per('skip')[c.id]).steps.filter(s => s.maps.includes(key)).map(s => ({ c, s })));
+/** Orte dieser Karte, an denen sich ein noch nicht begonnenes Kapitel starten laesst. */
+export const startsHere = key => inPhase('start').flatMap(c => c.starts.filter(p => p.map === key).map((p, i) => ({ id: `sp:${c.id}:${i}`, kind: 'start', n: '✦', p: p.p, near: p.near, c, hint: p.hint, alts: [], areas: [], color: '', title: `Start of ${c.name}: ${p.hint}` })));
+/** Story-Orte dieser Karte; Ziele am selben Ort teilen sich eine Markierung. */
+export function storySpots(key) {
+  const out = [];
+  for (const x of storyHere(key)) for (const spot of x.s.spots) {
+    if (spot.map !== key) continue; let g = out.find(o => Math.hypot(o.p.x - spot.p.x, o.p.z - spot.p.z) < 8 && Math.abs(o.p.y - spot.p.y) < 6);
+    if (!g) out.push(g = { id: `st:${spot.p.x},${spot.p.z}`, n: '✦', p: spot.p, near: spot.near, alts: [], areas: [], steps: [] });
+    g.steps.push({ ...x, hint: spot.hint }); if (spot.area) g.areas.push(spot.area);
+  }
+  for (const g of out) { g.kind = 'story'; g.color = '#c9a6e8'; g.title = 'Story: ' + g.steps.map(x => x.s.text).join('; '); }
+  return out;
+}
+export const openSpot = (step, map) => { const s = step.spots.find(x => x.map === map), g = s && storySpots(map).find(o => o.steps.some(x => x.s === step)); ui.pop = g ? { id: g.id, n: g.n, p: g.p, map } : null; };
+const storyRow = ({ c, s }, hint, badge = '<span></span>', name = true) => `<label class="obj step"><input type="checkbox" data-a="story" data-c="${c.id}" data-s="${esc(s.key)}"><span class="t">${esc(s.text)}${s.opt ? ' <span class="dim">(optional)</span>' : ''}<span class="small dim block">${[name && c.name, hint].filter(Boolean).map(esc).join(' · ')}</span></span>${badge}</label>`;
+
+/* ---------- Nummern ---------- */
+const SAME = 3.5; // Meter: Ziele einer Quest so nah beieinander teilen sich eine Nummer
+const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < SAME;
+/** Alle offenen Ziele einer Quest auf dieser Karte, auch die der Mitspieler. */
+const objsOf = c => [...new Set([...c.parts, ...c.mates.flatMap(m => m.parts)].map(x => x.o))];
+const mine = (c, o) => c.parts.some(x => x.o === o);
+const doers = (c, os) => c.mates.filter(m => m.parts.some(x => os.includes(x.o))).map(m => mateOf(m.id)).filter(Boolean);
+const people = l => l.map(m => `<span class="nowrap">${dot(m)}${esc(m.name)}</span>`).join(' ');
+/** Orte aller Quests dieser Karte: erst die Route, dann ab ihrem Ende die optionale Route ueber die uebrigen Quests. Abschuesse in Gebieten stehen mit Pistole daneben, ohne Nummer. */
+export function groupsOf(p, key) {
+  const out = [], rest = p.rest.filter(c => shown(c.q));
+  const put = (q, o, at, pts, kind) => {
+    let g = out.find(x => x.q === q && x.kind === kind && near(x.p, at)); if (!g) out.push(g = { id: q.id + o.id, q, p: at, kind, objs: [], alts: [], areas: [] });
+    if (!g.objs.includes(o)) { g.objs.push(o); g.areas.push(...(o.areas[key] || [])); g.alts.push(...pts.filter(x => x !== at)); }
+  };
+
+  const way = p.route.order.filter(s => shown(s.stop.q));
+  for (const s of way) put(s.stop.q, s.stop.o, s.p, s.stop.points, 'main');
+  for (const s of L.route(rest.flatMap(c => c.stops), way[way.length - 1]?.p).order) put(s.stop.q, s.stop.o, s.p, s.stop.points, 'rest');
+  const all = [...p.picks.filter(c => shown(c.q)), ...rest];
+  for (const c of all) for (const o of objsOf(c)) { const pts = o.points[key] || o.extra[key]; if (!L.isStop(o) && pts?.length) put(c.q, o, pts[0], pts, 'kill'); }
+  let n = 0; for (const g of out) { const c = all.find(x => x.q === g.q); g.n = g.kind === 'kill' ? '' : ++n; g.mine = g.objs.some(o => mine(c, o)); g.mates = doers(c, g.objs); if (!g.mine) g.ring = g.mates[0]?.color; }
+  out.forEach(g => { g.alts = g.alts.filter((a, j, l) => !out.some(x => x.q === g.q && near(x.p, a)) && l.findIndex(b => near(a, b)) === j).slice(0, 12); g.title = `${g.q.name}: ${g.objs.map(o => o.text).join('; ')}${g.mates.length ? ` (${g.mine ? 'with' : 'for'} ${g.mates.map(m => m.name).join(', ')})` : ''}`; });
+  return out;
+}
+/** Nummer je Ziel; negativ = nicht auf der Route, 'gun' = Gebiet, 'map' = ueberall auf der Karte. */
+const numbers = gs => { const n = {}; for (const g of gs) for (const o of g.objs) n[o.id] ??= g.kind === 'kill' ? 'gun' : g.kind === 'rest' ? -g.n : g.n; return n; };
+
+/** Wer ist gerade wo? Nur im Team sichtbar. */
+export function whereIs(m) {
+  if (!m.on) return `offline, last seen ${agoTag(m.seen)}`; if (m.mode !== mode()) return 'plays another game mode'; if (!m.map) return 'not in a raid';
+  const b = D.me && D.live?.key === m.map && m.me && !elsewhere(m) ? L.bearing(D.me, m.me) : null, h = b ? Math.round(b.up) : 0;
+  return `${esc(MAPS[m.map].name)}${elsewhere(m) && D.live?.key === m.map ? ' (another raid)' : ''}${b ? `, <b>${Math.round(b.meters)} m ${b.dir}</b>${Math.abs(h) >= 4 ? `, ${Math.abs(h)} m ${h > 0 ? 'higher' : 'lower'}` : ''}` : ''}, ${m.me ? agoTag(m.me.t) : 'no screenshot yet'}`;
+}
+const teamBar = key => (S.room.code ? `<div class="teambar"><button class="link" data-a="tab" data-t="team">Team</button>${squad.list.map(m => `<span>${dot(m)}<b>${esc(m.name)}</b> <span class="small dim">${whereIs(m)}</span>${m.on && m.map && m.map !== key && m.mode === mode() ? ` <button class="mini" data-a="map" data-m="${m.map}">Show</button>` : ''}</span>`).join('') || '<span class="small dim">Nobody else is connected yet.</span>'}<label class="small"><input type="checkbox" data-a="tplan" ${S.room.plan !== false ? 'checked' : ''} ${S.room.quests ? '' : 'disabled'}> Plan together</label></div>` : '');
+
+export function view() {
+  const best = D.rank[0], key = raidKey(), p = planOf(key);
+  if (!p) return '<p class="empty">All maps are hidden. Show at least one in the settings.</p>';
+  const max = best.score || 1, pack = L.packList(p, D.prog), optPack = L.packList({ key, picks: p.rest }, D.prog), more = viewPack(p, { ...optPack, keys: optPack.keys.filter(x => !pack.keys.some(y => y.id === x.id)) }, true), info = D.M.info[key], nums = numbers(groupsOf(p, key)), nr = o => nums[o.id] || 'map';
+  D.series ||= L.planSeries(D.ctx, D.base, D.prof, S.goal, per('pins', []), D.keys, 6);
+  const anyActive = Object.values(D.st).some(x => x.s === 'active'), isBest = key === best.key && best.score > 0;
+  const clock = gameClock(Date.now(), D.clock), here = storyHere(key), starts = startsHere(key), side = mpref('side'), goon = D.M.goons[key], srv = D.live?.key === key && D.live.srv;
+  const rowHere = x => storyRow(x, '', x.s.spots.some(p => p.map === key) ? `<button class="no story" data-a="spop" data-c="${x.c.id}" data-s="${esc(x.s.key)}" title="Show on the map" aria-label="Show on the map">✦</button>` : '<span class="no none" title="No exact location known">–</span>');
+  const first = c => Math.min(999, ...objsOf(c).map(o => Math.abs(nums[o.id]) || 999)), sort = l => l.slice().sort((a, b) => first(a) - first(b));
+  const mateCard = c => `<article class="quest" id="rq-${c.q.id}"><h3>${esc(c.q.name)}</h3><p class="small dim">Quest of ${people(doers(c, objsOf(c)))}</p>${objsOf(c).map(o => mateRow(o, nr(o), mateOf(c.mates.find(m => m.parts.some(x => x.o === o))?.id)?.prog)).join('')}${questInfo(c.q)}</article>`;
+  const card = c => { if (!c.mine) return mateCard(c); const s = D.st[c.q.id].s, w = doers(c, objsOf(c)), v = D.values[c.q.id]; return `<article class="quest" id="rq-${c.q.id}"><div class="qhead"><h3>${esc(c.q.name)}</h3><span class="nowrap">${s === 'active' ? `<button class="mini" data-a="set" data-q="${c.q.id}" data-s="done" title="Mark the whole quest as completed">✓ Quest</button>` : ''}${star(c.q)}</span></div>
+    <p class="small dim">${esc(traderName(c.q.trader))}${v?.unlocks ? ` · leads to ${many(v.unlocks, 'quest', 'quests')}` : ''}${s === 'available' ? ' <span class="tag warn">accept first</span>' : ''}${c.finishes ? ` <span class="tag ok">${c.needsItems ? 'raid part completable' : 'completable'}</span>` : ''}${shown(c.q) ? '' : ' <span class="tag">hidden on the map</span>'}${w.length ? ` · with ${people(w)}` : ''}</p>${c.parts.map(x => objRow(x.o, nr(x.o))).join('')}${objsOf(c).filter(o => !mine(c, o)).map(o => mateRow(o, nr(o), w[0]?.prog)).join('')}${c.any.map(o => objRow(o, 'map')).join('')}${questInfo(c.q)}</article>`; };
+  const theirs = p.picks.filter(c => !c.mine).length;
+  return `${teamBar(key)}${anyActive ? '' : '<div class="panel note">No active quest known yet. Under “Quests”, mark what you have accepted. After that the logs take over.</div>'}
+  <nav class="maps" aria-label="Map ranking">${D.rank.map(r => `<button class="${r.key === key ? 'on' : ''} ${r.score ? '' : 'zero'}" data-a="map" data-m="${r.key}" aria-pressed="${r.key === key}" title="${esc(MAPS[r.key].name)}: ${r.picks.length ? `${many(r.picks.length, 'quest', 'quests')}, ${r.finishes.length} completable` : 'nothing to do'}"><span class="mn">${esc(short(r.key))}</span><span class="ms">${r.score ? Math.round(100 * r.score / max) : '–'}</span><i style="width:${100 * r.score / max}%"></i></button>`).join('')}</nav>
+  <div class="rhead"><h1>${esc(MAPS[key].name)}</h1><span class="tag ${D.live?.key === key ? 'ok' : isBest ? 'warn' : ''}">${D.live?.key === key ? 'You are in this raid' : isBest ? 'Best choice now' : 'Selected map'}</span>
+    <span class="small dim">In game <span id="clock">${clock.join(' or ')}</span> · ${info.minutes} min${info.players ? ` · ${esc(info.players)} players` : ''}${goon && Date.now() - goon < 6048e5 ? ` · Goons last seen ${when(goon)}` : ''}${srv ? ` · Server ${esc(S.prefs.privacy ? srv.split('-')[0] : srv.split(' ')[0])}` : ''}</span>
+    <span class="facts"><span><b>${p.picks.length}</b> quests${theirs ? ` (${theirs} of teammates)` : ''}${p.rest.length ? ` + ${p.rest.length} optional` : ''}</span><span><b>${p.finishes.length}</b> completable</span><span><b>≈ ${Math.round(p.minutes)}</b> min</span><span><b>${num(Math.round(p.route.meters))}</b> m</span></span></div>
+  <div class="plan ${side ? '' : 'wide'}">
+    <section>${viewMe(p, key)}<div class="map" id="map" ${mpref('tall') ? `style="height:${mpref('tall')}px"` : ''}></div><div class="panel pack"><h2>Required items</h2><div class="packlist">${viewPack(p, pack) || '<p class="dim">Nothing special needed.</p>'}</div>${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}</div>${legend(p)}</section>
+    <button class="sidebtn" data-a="side" aria-expanded="${side}" title="${side ? 'Hide the quest menu' : 'Show the quest menu'}">${side ? '›' : `<span>‹ Quests (${p.picks.length + p.rest.length})</span>`}</button>
+    <aside class="side" ${side ? '' : 'hidden'}>
+      <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['kappa', 'Kappa']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span><label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label></div>
+      <div class="panel"><h2>Route</h2>${sort(p.picks).map(card).join('') || '<p class="dim">No quest progresses here right now.</p>'}</div>
+      ${p.rest.length ? `<div class="panel"><h2>Optional route</h2><p class="small dim">If you have time left. Continues where the route ends.</p>${sort(p.rest).map(card).join('')}</div>` : ''}
+      ${here.length || starts.length ? `<div class="panel"><h2>Story on this map</h2>${here.map(rowHere).join('') || '<p class="small dim">No active story step here.</p>'}${starts.length ? `<p class="acts"><button data-a="starts" class="${mpref('start') ? 'on' : ''}" aria-pressed="${!!mpref('start')}">${mpref('start') ? 'Hide' : 'Show'} startable chapters (${new Set(starts.map(x => x.c)).size})</button></p>${mpref('start') ? starts.map(x => `<div class="obj step startrow"><span></span><span class="t">${esc(x.c.name)}<span class="small dim block">${esc(x.hint)}</span></span><button class="no start" data-a="sstart" data-c="${x.c.id}" data-m="${key}" data-i="${x.id}" title="Show on the map" aria-label="Show on the map">✦</button></div>`).join('') : ''}` : ''}</div>` : ''}
+      ${p.passive.length ? `<details class="panel" data-key="passive"><summary>Progresses on any map (${p.passive.length})</summary>${p.passive.map(c => `<article class="quest"><h3>${esc(c.q.name)}</h3>${c.objs.map(o => objRow(o)).join('')}</article>`).join('')}</details>` : ''}
+    </aside>
+  </div>
+  <div class="panel" style="margin-top:12px"><h2>The next raids${D.crew.length ? ' as a team' : ''}</h2>${D.series.length ? `<ol class="series">${D.series.map(x => `<li><h3>${esc(MAPS[x.plan.key].name)}</h3><p class="small dim">${many(x.plan.picks.length, 'quest', 'quests')}, ≈ ${Math.round(x.plan.minutes)} min</p>${x.done.length ? `<p class="small">Done: ${x.done.map(q => esc(q.name)).join(', ')}</p>` : `<p class="small">Progress: ${x.plan.picks.slice(0, 3).map(c => esc(c.q.name)).join(', ')}</p>`}${x.unlocked.length ? `<p class="small mark-ok">Unlocks: ${x.unlocked.slice(0, 4).map(q => esc(q.name)).join(', ')}${x.unlocked.length > 4 ? ` and ${x.unlocked.length - 4} more` : ''}</p>` : ''}</li>`).join('')}</ol><p class="small dim" style="margin-top:8px">Assumes the raids succeed and you hand in required items. The order adapts after every raid.</p>` : '<p class="dim">No raid objectives to plan.</p>'}</div>`;
+}
+
+/** Vorschau zu einer Markierung auf der Karte. */
+function popHtml({ q: id, n, id: gid }) {
+  if (!id && gid.startsWith('sp:')) {
+    const g = startsHere(raidKey()).find(x => x.id === gid); if (!g) return '<button data-close>Close</button>';
+    return `<div class="qhead"><div class="ptitle"><h3>Start: ${esc(g.c.name)}</h3><p class="small dim">${g.near ? 'Approximate location, taken from the wiki map' : 'Exact location'}${g.c.starts.length > 1 ? ` · one of ${g.c.starts.length} places` : ''}</p><p class="small">${esc(g.hint)}</p></div><button class="x" data-close aria-label="Close preview">×</button></div><div class="acts"><button class="go" data-a="chstart" data-c="${g.c.id}">Chapter started</button><button data-a="chapter" data-c="${g.c.id}">Open chapter</button>${ext(g.c.url, 'Wiki ↗').replace('class="small"', 'class="btn"')}</div>`;
+  }
+  if (!id) {
+    const g = storySpots(raidKey()).find(x => x.id === gid); if (!g) return '<button data-close>Close</button>'; const ch = [...new Set(g.steps.map(x => x.c))], one = new Set(g.steps.map(x => x.hint)).size === 1;
+    return `<div class="qhead"><div class="ptitle"><h3>Story: ${ch.map(c => esc(c.name)).join(', ')}</h3><p class="small dim">${g.near ? 'Approximate location, taken from the wiki map' : 'Exact location'}</p>${one && g.steps[0].hint ? `<p class="small">${esc(g.steps[0].hint)}</p>` : ''}</div><button class="x" data-close aria-label="Close preview">×</button></div>${g.steps.map(x => storyRow(x, one ? '' : x.hint, undefined, ch.length > 1)).join('')}<div class="acts">${ch.map(c => `<button data-a="chapter" data-c="${c.id}">${ch.length > 1 ? esc(c.name) : 'Open chapter'}</button>${ext(c.url, 'Wiki ↗').replace('class="small"', 'class="btn"')}`).join('')}</div>`;
+  }
+  const q = D.M.quests[id], key = raidKey(), g = groupsOf(planOf(key), key).find(x => x.id === gid), at = g ? g.objs : [], own = !g || g.mine, more = own ? q.objectives.filter(o => !at.includes(o)) : [], keys = q.keys[key] || [];
+  return `<div class="qhead"><span class="inline-h">${avatar(q.trader)}</span><div class="ptitle"><h3>${esc(q.name)}</h3><p class="small dim">${n ? n + ' · ' : ''}${esc(traderName(q.trader))}${own ? ` · ${STATUS[D.st[id].s] || ''}` : ''}${q.xp ? ` · ${num(q.xp)} XP` : ''}</p>${g?.mates.length ? `<p class="small">${own ? 'With' : 'Quest of'} ${people(g.mates)}</p>` : ''}</div><button class="x" data-close aria-label="Close preview">×</button></div>
+    ${at.map(o => (own ? objRow(o) : mateRow(o, undefined, g.mates[0]?.prog))).join('')}${more.length ? `<p class="small dim psub">Other objectives</p>${more.map(o => objRow(o)).join('')}` : ''}
+    ${keys.length ? `<p class="small psub"><span class="dim">Key:</span> ${keys.map(a => a.map(i => esc(D.M.item(i))).join(' or ')).join(', ')}</p>` : ''}
+    <div class="acts"><button class="go" data-a="jump" data-q="${id}">Show in list</button>${ext(q.wiki, 'Wiki ↗').replace('class="small"', 'class="btn"')}${D.st[id].s === 'active' ? `<button data-a="set" data-q="${id}" data-s="done">✓ Quest completed</button>` : ''}</div>`;
+}
+
+/** Quests auf der Karte: einzeln ausblenden, nur eine zeigen, Farbe waehlen. */
+const located = (c, key) => objsOf(c).some(o => o.points[key] || o.extra[key]);
+function legend(p) {
+  const all = [...p.picks, ...p.rest].filter(c => located(c, p.key)), hid = all.filter(c => !shown(c.q)).length, pf = mapPrefs(), objs = c => objsOf(c).filter(o => o.points[p.key] || o.extra[p.key]);
+  return `<details class="panel" data-key="legend" style="margin-top:10px"><summary>Quests on the map: ${hid ? `${hid} of ${all.length} hidden` : `all ${all.length} visible`}</summary>
+    <div class="filters" style="margin:10px 0"><label>Color shows <select data-a="mpref" data-k="color">${opt('plan', 'Order in the plan', pf.color)}${opt('quest', 'Quest', pf.color)}${opt('type', 'Objective type', pf.color)}</select></label>${pf.color !== 'plan' ? `<label>Palette <select data-a="mpref" data-k="palette">${Object.entries(PALETTES).map(([k, [n]]) => opt(k, n, pf.palette)).join('')}</select></label>` : ''}<button data-a="mshow" data-v="all">Show all</button>${pf.color === 'quest' ? '<button data-a="mshow" data-v="colors">Reset colors</button>' : ''}${teamList().length ? `<label><input type="checkbox" data-a="mprefc" data-k="team" ${pf.team ? 'checked' : ''}> Team objectives</label>` : ''}</div>
+    ${all.map(c => `<div class="lrow"><label><input type="checkbox" data-a="mhide" data-q="${c.q.id}" ${shown(c.q) ? 'checked' : ''}> ${esc(c.q.name)}</label><span>${pf.color === 'quest' ? `<input type="color" data-a="mcolor" data-q="${c.q.id}" value="${pinColor(c.q, objs(c)[0], pf)}" aria-label="Color for ${esc(c.q.name)}">` : pf.color === 'type' ? objs(c).map(o => `<i class="sw" style="background:${pinColor(c.q, o, pf)}"></i>${typeName(o.type)}`).filter((x, i, a) => a.indexOf(x) === i).join(' ') : ''}<button class="small" data-a="monly" data-q="${c.q.id}">Only this</button></span></div>`).join('') || '<p class="dim">No objectives with a known location.</p>'}</details>`;
+}
+export const mapPrefs = () => Object.fromEntries(Object.keys(MAPPREFS).map(k => [k, mpref(k)]));
+
+function viewMe(p, key) {
+  if (D.live?.key !== key) return '';
+  if (!D.me) return `<div class="nextup"><p>${shots.ok ? 'Press the screenshot key in raid and your position appears on the map.' : 'No screenshot folder found. You can set it in the settings.'}</p></div>`;
+  const s = p.route.order[0], time = `<span class="small dim">As of ${new Date(D.me.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}, in game ${D.me.clock}</span>`;
+  if (!s) return `<div class="nextup"><div><p>No planned objective with a known location left.</p>${time}</div></div>`;
+  const b = L.bearing(D.me, s.p), o = s.stop.o, h = Math.round(b.up), c = p.picks.find(x => x.q === s.stop.q), own = !c || mine(c, o), w = c ? doers(c, [o]) : [];
+  return `<div class="nextup"><div><p class="small dim">Next: ${esc(s.stop.q.name)}${w.length ? ` · ${own ? 'with' : 'for'} ${people(w)}` : ''}</p><p>${esc(o.text)}</p><p><b>${Math.round(b.meters)} m, ${b.dir}</b>${Math.abs(h) >= 4 ? `, ${Math.abs(h)} m ${h > 0 ? 'higher' : 'lower'}` : ''} · ${time}</p></div>${own ? `<button class="go" data-a="cnt" data-o="${o.id}" data-d="all">Done</button>` : ''}</div>`;
+}
+
+function viewPack(p, k, optional) {
+  const access = optional ? [] : D.M.info[p.key].accessKeys, box = (i, n, name, sub) => `<div class="item need"><b>${n}×</b>${icon(i)}<div>${name}<div class="small dim">${sub}</div></div></div>`, row = (i, sub, n = 1) => box(i, n, esc(D.M.item(i)), sub);
+  const h = (access.length ? row(access[0], 'Map access' + (access.length > 1 ? `, or ${access.length - 1} alternatives` : '')) : '')
+    + k.keys.map(x => row(x.id, 'Key for ' + esc([...x.quests].join(', ')) + (x.alt ? `, ${x.alt} alternatives` : ''))).join('')
+    + k.bring.map(x => row(x.id, esc([...x.quests].join(', ')) + (x.alt ? `, ${x.alt} alternatives` : ''), x.n)).join('')
+    + k.gear.map(g => box(g.o.weapons[0] || g.o.wearing[0], 1, g.o.weapons.length ? esc(D.M.item(g.o.weapons[0])) + (g.o.weapons.length > 1 ? ` <span class="dim">or ${g.o.weapons.length - 1} others</span>` : '') : 'Required gear: ' + esc(D.M.item(g.o.wearing[0])), esc(g.q.name) + (g.o.weapons.length && g.o.wearing.length ? ', plus required clothing' : ''))).join('');
+  return h;
+}
+
+export function mount() {
+  const el = $('#map'); if (!el) return;
+  const key = raidKey(), p = planOf(key), prefs = mapPrefs(), mates = [], live = D.live?.key === key;
+  if (prefs.team) for (const t of teamList()) if (!D.crew.includes(t)) for (const id of t.active) { const q = D.M.quests[id]; if (q) for (const o of q.objectives) if (o.points[key] && !(t.prog?.[o.id] >= o.count)) mates.push({ p: o.points[key][0], title: `${t.name}: ${q.name}: ${o.text}`, color: '#8fd18c' }); }
+  // Die Vorschau bleibt beim Abhaken offen und schliesst, wenn die Quest fertig ist oder die Karte wechselt.
+  const spots = [...storySpots(key), ...startsHere(key)], open = id => spots.some(g => g.id === id && mpref(g.kind));
+  const gs = groupsOf(p, key), friends = squad.list.filter(m => m.on && m.me && m.map === key && m.mode === mode());
+  if (ui.pop && (ui.pop.map !== key || (ui.pop.q ? !['active', 'available'].includes(D.st[ui.pop.q]?.s) && !gs.some(g => g.q.id === ui.pop.q) : !open(ui.pop.id)))) ui.pop = null;
+  mountMap(el, key, {
+    info: D.M.info[key], M: D.M, prefs, onPref: (k, v) => { S.map[k] = v; save(); if (k === 'start') setTimeout(ui.redraw); },
+    friends: friends.map(m => ({ name: m.name, color: m.color, me: m.me, trail: m.trail, other: elsewhere(m), age: ago(m.me.t) })),
+    groups: [...gs.map(g => ({ ...g, color: pinColor(g.q, g.objs[0], prefs) })), ...spots], others: mates,
+    me: live ? D.me : null, trail: live ? D.trail : [], pop: ui.pop, popHtml, onPop: x => { ui.pop = x && { ...x, map: key }; },
+  });
+}
+
+export const act = {
+  side: (d, el, r) => { S.map.side = !mpref('side'); r('save'); }, starts: (d, el, r) => { S.map.start = !mpref('start'); r('save'); },
+  sstart: (d, el, r) => { ui.map = d.m; S.map.start = true; const g = startsHere(d.m).find(x => (d.i ? x.id === d.i : x.c.id === d.c)); ui.pop = g ? { id: g.id, n: g.n, p: g.p, map: d.m } : null; r('tab', 'raid'); },
+  spop: (d, el, r) => { const s = story.list.find(c => c.id === d.c).steps.find(x => x.key === d.s); if (!mpref('story')) { S.map.story = true; save(); } openSpot(s, raidKey()); r(); },
+  smap: (d, el, r) => { const s = story.list.find(c => c.id === d.c).steps.find(x => x.key === d.s); ui.map = d.m; openSpot(s, d.m); r('tab', 'raid'); },
+  chapter: (d, el, r) => { (S.view.story ??= {}).f = inPhase('start').some(c => c.id === d.c) ? 'start' : 'active'; ui.scroll = 'ch-' + d.c; r('tab', 'story'); const e = document.getElementById('ch-' + d.c); if (e) e.open = true; },
+  map: (d, el, r) => { ui.map = d.m; ui.pop = null; r(); }, goal: (d, el, r) => { S.goal = d.g; r('calc'); },
+  jump: (d, el, r) => { if (document.fullscreenElement) document.exitFullscreen(); if (!mpref('side')) { S.map.side = true; r('save'); } const e = document.getElementById('rq-' + d.q); if (!e) return; const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; e.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); e.classList.remove('flash'); void e.offsetWidth; e.classList.add('flash'); },
+  mshow: (d, el, r) => { S.map[d.v === 'colors' ? 'colors' : 'hide'] = d.v === 'colors' ? {} : []; r('save'); },
+  monly: (d, el, r) => { const p = planOf(raidKey()), now = mpref('hide').filter(i => ![...p.picks, ...p.rest].some(c => c.q.id === i)); S.map.hide = [...now, ...[...p.picks, ...p.rest].map(c => c.q.id).filter(i => i !== d.q)]; r('save'); },
+};
+export const chg = {
+  avail: (d, el, r) => { S.available = el.checked; r('calc'); }, mpref: (d, el, r) => { S.map[d.k] = isNaN(el.value) || el.value === '' ? el.value : +el.value; r('save'); }, mprefc: (d, el, r) => { S.map[d.k] = el.checked; r('save'); },
+  mhide: (d, el, r) => { S.map.hide = mpref('hide').filter(i => i !== d.q); if (!el.checked) S.map.hide.push(d.q); r('save'); }, mcolor: (d, el, r) => { S.map.colors = { ...mpref('colors'), [d.q]: el.value }; r('save'); },
+};
+export { STATUS };

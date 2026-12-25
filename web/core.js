@@ -1,0 +1,226 @@
+// Zustand, Laden, Berechnen, Speichern, Rueckgaengig. Alle Ansichten greifen hierauf zu; kein HTML in dieser Datei.
+import * as L from './logic.js';
+import * as P from './progress.js';
+import { api } from './api.js';
+import { MAPS, presetToMap } from './maps.js';
+
+export const MODES = { regular: 'PvP', pve: 'PvE', 'pvp-season': 'PvP Season' };
+export const PREFS = {
+  privacy: false, wiki: 'fandom', start: 'raid',
+  labels: true, xp: true, rewards: true, prev: true, next: true, collapsed: false, foldDone: true, fail: false, statusTabs: ['active', 'available', 'locked', 'done', 'failed'],
+  gateTraders: true, hStations: true, hSkills: true, hTraders: true,
+  autoMap: 'start', search: 'ctrl+k', undo: 'ctrl+z',
+};
+export const MAPPREFS = { layers: { pmc: true, shared: true }, loot: [], names: true, color: 'plan', palette: 'okabe', zoomSpeed: 1, panSpeed: 1, zone: 0.24, tips: 'normal', cursor: false, meSize: 40, meStyle: 'arrow', story: true, start: false, side: true, rest: true, hide: [], colors: {}, team: false, tall: 0 };
+
+/** Alles, was gespeichert wird. Felder mit {} sind je Spielmodus getrennt. */
+export const S = {
+  rev: 0, ui: 'en', goal: 'unlock', lang: 'en', faction: '', edition: 1, name: '', hidden: [], available: true, mode: null, setup: false,
+  level: {}, traders: {}, rep: {}, skills: {}, manual: {}, prog: {}, hide: {}, parts: {}, story: {}, skip: {},
+  pins: {}, hiddenQ: {}, ach: {}, since: {}, run: {}, prestige: {}, prestigeAt: {}, archive: {}, journal: {},
+  prefs: {}, map: {}, view: {}, presets: [], team: [], room: {}, perks: [], logPause: 0, logSkip: [], logAccount: '', clock: {},
+};
+/** Gehoert zu einem Durchlauf und wird beim Prestige oder Neustart archiviert und geleert. */
+export const RUNKEYS = ['manual', 'prog', 'traders', 'rep', 'skills', 'hide', 'parts', 'story', 'skip'];
+
+export const ui = { tab: 'raid', map: null, limit: 60 };
+/** Live-Mitspieler; gefuellt von team.js. up = verbundene Vermittler. */
+export const squad = { list: [], up: 0 };
+export const mateOf = id => squad.list.find(m => m.id === id);
+/** Mitspieler mit bekannten Quests: aus Team-Dateien und live. */
+export const teamList = () => [...S.team, ...squad.list.filter(m => m.on && m.q)].filter(t => t.mode === mode());
+export const hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+/** Sicher in einem anderen Raid auf derselben Karte? Nur sagbar, wenn beide den Server kennen. */
+export const elsewhere = m => !!(D.live?.srv && m.srv && hash(D.live.srv) !== m.srv);
+export let D = null, logs = { events: [], raids: [], prestiges: [], list: [], ok: false }, shots = { ok: false, dir: '', shots: [] };
+export const flags = { saveFailed: false, checked: 0 };
+let logRaw = '', shotRaw = '';
+const models = {};
+
+export const get = async (u, soft) => { const r = await api(u); if (!r.ok) { if (soft) return null; throw new Error(u.replace('/api/data/', '') + ' could not be loaded'); } return r.json(); };
+export const post = (u, body) => api(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+export const mode = () => S.mode || logs.mode || 'regular';
+export const per = (k, d = {}) => (S[k][mode()] ??= d);
+export const pref = k => S.prefs[k] ?? PREFS[k];
+export const mpref = k => S.map[k] ?? MAPPREFS[k];
+export const left = L.left;
+
+/* ---------- Speichern ---------- */
+let saveT; const hooks = { status() {}, stale() {} };
+export const onCore = h => Object.assign(hooks, h);
+export function save(now) { if (flags.readonly) return; clearTimeout(saveT); if (now) return flush(); saveT = setTimeout(flush, 250); }
+let chain = Promise.resolve();
+// Nacheinander speichern: Jeder Schreibvorgang braucht die Versionsnummer des vorigen.
+const flush = () => (chain = chain.then(write));
+async function write() {
+  const r = await post('/api/state', { ...S, rev: S.rev + 1 }).catch(() => null);
+  if (r?.ok) S.rev++;
+  else if (r?.status === 409) { replaceState(await get('/api/state', true) || {}); hooks.stale(); } // ein anderer Tab war schneller
+  if (flags.saveFailed !== !r) { flags.saveFailed = !r; hooks.status(); }
+}
+const EMPTY = JSON.stringify(S);
+export function replaceState(n) {
+  // Staende aus der deutschen Fassung einmalig umstellen; alte Verlaufstexte ersetzt openModel.
+  if (n.ui !== 'en') { n = { ...n, ui: 'en', lang: !n.lang || n.lang === 'de' ? 'en' : n.lang }; for (const j of Object.values(n.journal || {})) for (const e of j) e.old = 1; }
+  const e = JSON.parse(EMPTY); for (const k in S) if (!(k in e)) delete S[k];
+  for (const k in e) { const v = n[k]; S[k] = v === undefined || (e[k] && typeof e[k] === 'object' && (typeof v !== 'object' || v === null || Array.isArray(v) !== Array.isArray(e[k]))) ? e[k] : v; }
+}
+
+/* ---------- Aendern mit Verlauf ---------- */
+/** changes: [bereich, id, neuerWert]; undefined loescht. Alles landet im Verlauf und laesst sich rueckgaengig machen. */
+export function edit(label, changes, count = true) {
+  const md = mode(), old = [];
+  for (const [k, id, v] of changes) {
+    if (id === null) { old.push([k, null, S[k][md]]); if (v === undefined) delete S[k][md]; else S[k][md] = v; continue; }
+    const o = (S[k][md] ??= {}); old.push([k, id, o[id]]);
+    if (v === undefined) delete o[id]; else o[id] = v;
+  }
+  const j = (S.journal[md] ??= []); j.push({ t: Date.now(), l: label, c: old.map(([k, id, v]) => (v === undefined ? [k, id] : [k, id, v])), ...(count ? {} : { count: false }) });
+  if (j.length > 300) j.splice(0, j.length - 300);
+}
+export function undo() {
+  const j = S.journal[mode()] || [], e = j.pop(); if (!e) return null;
+  const md = mode(); for (const [k, id, v] of e.c.reverse()) { if (id === null) { if (v === undefined) delete S[k][md]; else S[k][md] = v; } else { const o = (S[k][md] ??= {}); if (v === undefined) delete o[id]; else o[id] = v; } }
+  return e.l;
+}
+
+/* ---------- Laden ---------- */
+export async function loadModel(m, force) {
+  const id = m + S.lang; if (models[id] && !force) return models[id];
+  const q = force ? '?force=1' : '', f = n => get(`/api/data/${m}/${n}${q}`), g = n => get(`/api/data/regular/${n}${q}`, true), tr = m === 'pvp-season' ? 'regular' : m;
+  const [tasks, tl, te, maps, ml, traders, trl, il, hd, hl, crafts, barters] = await Promise.all([f('tasks'), get(`/api/data/${m}/tasks_${S.lang}${q}`, true), get(`/api/data/${m}/tasks_en${q}`, true), f('maps'), g('maps_' + S.lang), f('traders'), g('traders_' + S.lang), g('items_' + S.lang), f('hideout'), g('hideout_' + S.lang), get(`/api/data/${m}/crafts${q}`, true), get(`/api/data/${tr}/barters${q}`, true)]);
+  const t1 = tl?.data || {}, t2 = te?.data || {}, text = (k, d) => t1[k] || t2[k] || d;
+  const M = L.buildModel(tasks.data, text, maps.data); M.text = text;
+  M.mapText = n => ml?.data?.[n] || n; M.exitName = M.mapText;
+  M.trader = {}; for (const t of Object.values(traders.data.traders || traders.data)) if (t && t.id) M.trader[t.id] = { id: t.id, key: t.normalizedName, name: trl?.data?.[t.id + ' Nickname'] || t.normalizedName, levels: (t.levels || []).length, tiers: t.levels || [], img: t.imageLink, reset: t.resetTime };
+  M.names = il?.data || {}; M.item = i => M.names[i + ' Name'] || 'Unknown item ' + i.slice(-6); M.skill = s => M.names[s] || s;
+  M.hideout = P.buildHideout(hd.data, (k, d) => hl?.data?.[k] || d);
+  M.prestige = Object.values(tasks.data.prestige || {}).sort((a, b) => a.prestigeLevel - b.prestigeLevel);
+  M.achievements = Object.values(tasks.data.achievements || {});
+  M.crafts = crafts?.data || []; M.barters = barters?.data || []; M.craft = P.craftIndex(M.crafts);
+  const lkTrader = Object.values(M.trader).find(t => t.key === 'lightkeeper')?.id, all = Object.values(M.quests);
+  M.kappaSet = L.ancestors(M, [P.COLLECTOR, ...all.filter(x => x.kappa).map(x => x.id)]);
+  // Der Weg zum Leuchtturmwaerter: alles, was vor seinen eigenen Aufgaben liegt.
+  M.lkSet = L.ancestors(M, [...all.filter(x => x.lk).map(x => x.id), ...all.filter(x => x.trader === lkTrader || x.slug === 'network-provider-part-1').map(x => x.id)]);
+  for (const i of [...M.lkSet]) if (M.quests[i].trader === lkTrader) M.lkSet.delete(i);
+  return models[id] = M;
+}
+
+/** Grosse Gegenstandsliste erst nach dem ersten Bild laden; behalten wird nur, was gebraucht wird. */
+let itemJob = {};
+export function loadItems(force) {
+  const M = D.M, key = mode(); if (M.items && !force) return Promise.resolve(M.items); if (force) delete itemJob[key];
+  return itemJob[key] ||= get(`/api/data/${key}/items${force ? '?force=1' : ''}`).then(j => {
+    const d = j.data, items = {};
+    for (const i of Object.values(d.items)) {
+      const best = (i.sellToTrader || []).reduce((a, b) => (b.priceRUB > (a?.priceRUB || 0) ? b : a), null);
+      items[i.id] = { id: i.id, name: M.names[i.id + ' Name'] || i.normalizedName, short: M.names[i.id + ' ShortName'] || '', types: i.types || [], cat: (i.categories || [])[0], cats: i.categories || [], hb: (i.handbookCategories || [])[0], base: i.basePrice, avg: i.avg24hPrice || 0, low: i.lastLowPrice || 0, offers: i.lastOfferCount || 0, flea: i.minLevelForFlea || 0, slots: (i.width || 1) * (i.height || 1), wiki: i.wikiLink, buy: (i.buyFromTrader || []).map(b => ({ t: b.trader, p: b.priceRUB, l: b.minTraderLevel, q: b.taskUnlock })), sell: best ? { t: best.trader, p: best.priceRUB } : null, p: i.properties?.propertiesType === 'ItemPropertiesAmmo' || (i.types || []).includes('armorPlate') ? i.properties : null };
+    }
+    M.itemsAt = Math.max(0, ...Object.values(d.items).map(i => (i.lastScan ? Date.parse(i.lastScan) || 0 : 0))) || Date.now();
+    M.levels = d.playerLevels || []; M.skills = (d.skills || []).map(s => ({ id: s.id, img: s.imageLink, wiki: s.wikiLink })); M.flea = d.fleaMarket; M.materials = d.armorMaterials || {}; M.special = new Set(d.specialItems || []); M.cats = d.itemCategories || {};
+    return M.items = items;
+  }).catch(e => { delete itemJob[key]; throw e; });
+}
+
+import { locate } from './storymap.js';
+export const story = { list: null, endings: [], error: '' };
+let storyJob = null;
+export function loadStory() {
+  if (story.list) return Promise.resolve(story.list);
+  const byName = {}; for (const [k, m] of Object.entries(MAPS)) byName[m.name.toLowerCase()] = k; byName['the lab'] = 'the-lab';
+  const page = async t => { const j = await get('/api/wiki/' + encodeURIComponent(t)); if (!j.parse) throw new Error(t); return j.parse.text; };
+  return storyJob ||= (async () => {
+    const list = await Promise.all(P.CHAPTERS.map(async ([page_, name]) => { const c = { id: P.slug(name), name, page: page_, url: 'https://escapefromtarkov.fandom.com/wiki/' + encodeURIComponent(page_.replace(/ /g, '_')) }; try { return { ...c, ...P.parseStory(await page(page_), t => byName[t.toLowerCase()] || null) }; } catch { return { ...c, steps: [], groups: [], req: '', failed: true }; } }));
+    story.endings = await page('Endings').then(P.parseEndings).catch(() => ['Savior', 'Debtor', 'Fallen', 'Survivor']);
+    story.error = list.some(c => c.failed) ? 'Some chapters could not be loaded.' : ''; storyJob = null;
+    if (list.every(c => c.failed)) { story.error = 'The wiki is currently unreachable.'; return []; }
+    return story.list = locate(list);
+  })();
+}
+
+/* ---------- Berechnen ---------- */
+/** Log-Ereignisse nach den Einstellungen: Modus, Konto, Spielversion, Pause. */
+export function eventsFor(md, raw) {
+  const skip = new Set(S.logSkip), ses = logs.list || [];
+  return logs.events.filter(e => e.m === md && (raw || !S.logPause || e.t <= S.logPause) && !skip.has(ses[e.s]?.v) && (!S.logAccount || !ses[e.s]?.a || ses[e.s].a === S.logAccount));
+}
+export const prestigeTimes = md => P.mergeTimes((logs.prestiges || []).filter(p => p.m === md && (!S.logPause || p.t <= S.logPause)).map(p => p.t), S.prestigeAt[md] || []);
+
+export function compute() {
+  const M = D.M, md = mode(), ev = eventsFor(md), pt = prestigeTimes(md);
+  const cuts = pt.map(t => ({ t, why: 'prestige' })); if (S.since[md]) cuts.push({ t: S.since[md], why: 'manual' });
+  const runs = P.findRuns(M, ev, cuts), run = runs[runs.length - 1].start;
+  if (logs.ok) startRun(md, run, runs);
+  const { base, unknown } = L.resolveBase(M, ev, per('manual'), run);
+  const inf = L.inferProfile(M, base), xp = Object.entries(base).reduce((s, [q, b]) => s + (b.s === 'done' && b.src !== 'inferred' ? M.quests[q].xp : 0), 0);
+  inf.xp = xp; inf.level = Math.max(inf.level, P.levelFromXp(xp, M.levels));
+  const fac = S.faction || Object.entries(base).filter(([, b]) => b.s === 'done' || b.s === 'active').map(([i]) => M.quests[i].faction).find(f => f !== 'Any') || '';
+  const level = Math.max(inf.level, S.level[md] || 1), auto = P.traderRep(M, base), rep = { ...auto };
+  for (const [t, v] of Object.entries(per('rep'))) rep[t] = Math.round(((rep[t] || 0) + v) * 1000) / 1000;
+  const traders = {}, calc = {};
+  for (const t of Object.values(M.trader)) { calc[t.id] = P.loyalty(t, level, rep[t.id] || 0); traders[t.id] = Math.max(calc[t.id], inf.traders[t.id] || 1, per('traders')[t.id] || 1); }
+  const skills = {}; for (const [q, b] of Object.entries(base)) if (b.s === 'done') for (const r of M.quests[q].finish.skillLevelReward || []) skills[r.skill] = (skills[r.skill] || 0) + r.level;
+  const questSkills = { ...skills }; Object.assign(skills, per('skills'));
+  const prestige = P.prestigeLevel(S.prestige[md], pt, M.prestige.length || 6);
+  const prof = { level, traders, faction: fac, gates: inf.gates, rep, skills, edition: S.edition, prestige: prestige.v, gateTraders: pref('gateTraders'), advanced: Object.values(base).filter(b => b.s === 'done').length >= 10 };
+  const prog = { ...per('prog') }; for (const [i, n] of Object.entries(L.autoProgress(M, base, prof, ev, run))) prog[i] = Math.max(prog[i] || 0, n);
+  const st = L.deriveStatus(M, base, prof), values = L.questValues(M, st, S.goal, per('pins', []));
+  const hiddenQ = new Set(per('hiddenQ', []));
+  for (const id in values) if (hiddenQ.has(id) || (!S.available && st[id].s === 'available')) delete values[id];
+  const raids = logs.raids.filter(r => r.m === md).map(r => ({ ...r, key: presetToMap(r.p) }));
+  const loads = raids.map(r => (r.start - r.load) / 60000).filter(x => x > 0 && x < 10).sort((a, b) => a - b);
+  // Im Team rechnen alle mit denselben Werten, damit jeder dieselbe Reihenfolge der Karten sieht.
+  const crew = S.room.code && S.room.plan !== false && S.room.quests ? squad.list.filter(m => m.on && m.q && m.mode === md) : [];
+  const ctx = { model: M, st, prog, values, mates: crew, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
+  const last = raids[raids.length - 1], live = last && !last.end && Date.now() - last.start < 55 * 60000 ? last : null;
+  // Nur Screenshots aus dem laufenden Raid zaehlen, sonst laege der Punkt auf der falschen Karte.
+  const trail = live ? shots.shots.filter(s => s.t >= live.load).map(L.parseShot) : [], me = trail[trail.length - 1] || null;
+  const keys = Object.keys(MAPS).filter(k => M.info[k] && !S.hidden.includes(k));
+  const hideout = P.hideoutState(M.hideout, per('hide'), per('parts'), prof, { stations: pref('hStations'), skills: pref('hSkills'), traders: pref('hTraders') });
+  const shot = [...shots.shots].reverse().find(s => raids.some(r => s.t >= r.load && (!r.end || s.t <= r.end) && !/factory|lab/.test(r.key || 'lab')));
+  if (shot) { const o = P.clockOffset(shot.t, shot.v[7]); if (o !== null) (S.clock ??= {})[md] = o; }
+  Object.assign(D, { crew, clock: S.clock[md] ?? 3 * 36e5, base, inf, prof, run, runs, ev, st, values, raids, ctx, keys, unknown, live, me, trail, hiddenQ, prestige, prestigeTimes: pt, calc, autoRep: auto, questSkills, hideout, prog, parts: per('parts'), kappa: M.kappaSet, lk: M.lkSet, rank: L.rankMaps(ctx, keys), series: null, needsAll: null });
+  // Laufender Raid: eigener Plan ab der letzten Position; Rangliste und Vorschau gelten weiter dem naechsten Raid.
+  D.livePlan = live && M.info[live.key] ? L.planRaid({ ...ctx, live: true, me, mates: crew.filter(m => m.map === live.key && (!live.srv || !m.srv || hash(live.srv) === m.srv)) }, live.key) : null;
+}
+
+/** Neuer Durchlauf (Prestige, Wipe): bisherige Handeingaben archivieren und mit leerem Stand beginnen. */
+function startRun(md, run, runs) {
+  const had = S.run[md];
+  if (had !== undefined && run > had + 36e5) {
+    const snap = {}; let any = false; for (const k of RUNKEYS) { if (S[k][md] && Object.keys(S[k][md]).length) { snap[k] = S[k][md]; any = true; } S[k][md] = {}; }
+    if (S.level[md]) snap.level = S.level[md]; delete S.level[md];
+    if (any || snap.level) (S.archive[md] ??= []).push({ start: had, end: run, at: Date.now(), why: runs[runs.length - 1].why, snap });
+    S.journal[md] = [];
+  }
+  if (had !== run && (had === undefined || run > had || had - run < 36e5)) { S.run[md] = run; save(); }
+}
+export const needsAll = () => D.needsAll ||= P.itemNeeds(D, S, { scope: 'all' });
+
+function relabel() {
+  for (const e of S.journal[mode()] || []) {
+    if (!e.old) continue; delete e.old;
+    const [k, id] = e.c[0] || [], st = D.M.hideout.find(s => s.id === id), q = k === 'prog' ? findObj(id)?.q : D.M.quests[id];
+    e.l = k === 'prog' && q ? `${q.name}: ${e.count === false ? 'objective reopened' : 'objective done'}` : q ? `${q.name}: status changed` : st ? `${st.name}: level changed` : 'Earlier entry';
+  }
+}
+export async function openModel(force) { D = { M: await loadModel(mode(), force) }; relabel(); compute(); if (D.M.items) return; }
+
+/* ---------- Abfragen ---------- */
+/** Liefert 'mode' (Modus gewechselt), 'data' (neue Ereignisse) oder ''. */
+export async function pollLogs(force) {
+  if (force) logRaw = '';
+  try {
+    const t = await (await api('/api/logs')).text(); flags.checked = Date.now(); if (t === logRaw) return '';
+    const before = mode(); logRaw = t; logs = JSON.parse(t);
+    // Nach einem Absturz fehlt das Ende; ein Raid ist spaetestens vorbei, wenn der naechste laedt.
+    logs.raids.forEach((r, i) => { const n = logs.raids[i + 1]; if (!r.end && n) r.end = Math.min(n.load, r.start + 36e5); });
+    return before !== mode() ? 'mode' : 'data';
+  } catch { const was = logs.ok; logs.ok = false; logRaw = ''; return was ? 'lost' : ''; }
+}
+export async function pollShots(force) {
+  if (force) shotRaw = '';
+  try { const t = await (await api('/api/pos')).text(); if (t === shotRaw) return false; shotRaw = t; shots = JSON.parse(t); return true; } catch { shotRaw = ''; return false; }
+}
+export const findObj = id => { for (const q of Object.values(D.M.quests)) for (const o of q.objectives) if (o.id === id) return { q, o }; };
+export const setD = x => { D = x; };

@@ -1,0 +1,244 @@
+// Zoombare Karte: Route, Ziele, Etagen, zuschaltbare Ebenen, eigene Position.
+import { MAPS, project } from './maps.js';
+import { FLOORS } from './floors.js';
+import { api } from './api.js';
+import { floorOf } from './progress.js';
+
+/** Pistole: Zeichen fuer Abschuesse in einem Gebiet. */
+export const GUN = '<svg class="gun" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 3.5h1V3h1.2v.5H15V7h-3.2l-.5 1.6c-.2.7-.8 1.1-1.5 1.1H7.300L6 13.500H2.200L3.700 8C2.300 8 1 7.300 1 6zM8 7l-.4 1.500h1.900l.5-1.500z"/></svg>';
+const svgCache = {};
+async function svgUrl(key, floor) {
+  const m = MAPS[key], id = key + '|' + (floor || '');
+  if (svgCache[id]) return svgCache[id];
+  const r = await api('/api/svg/' + m.svg);
+  if (!r.ok) throw new Error('Map could not be loaded');
+  const doc = new DOMParser().parseFromString(await r.text(), 'image/svg+xml'), root = doc.documentElement;
+  for (const f of m.floors) if (f !== floor) doc.getElementById(f)?.remove();
+  if (floor) doc.getElementById(m.base)?.setAttribute('opacity', '0.35');
+  if (!root.getAttribute('viewBox')) root.setAttribute('viewBox', `0 0 ${parseFloat(root.getAttribute('width'))} ${parseFloat(root.getAttribute('height'))}`);
+  root.setAttribute('preserveAspectRatio', 'none');
+  // Hohe Grundaufloesung, damit die Karte beim Zoomen scharf bleibt.
+  const vb = root.getAttribute('viewBox').split(/[\s,]+/).map(Number), k = 2400 / Math.max(vb[2], vb[3]);
+  root.setAttribute('width', vb[2] * k); root.setAttribute('height', vb[3] * k);
+  return svgCache[id] = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc)], { type: 'image/svg+xml' }));
+}
+
+const FLOORNAME = { '2nd Floor': '2nd floor', '3rd Floor': '3rd floor', '4th Floor': '4th floor', '5th Floor': '5th floor', 'Second Level': '2nd floor', Underground: 'Underground', Bunkers: 'Bunkers', Tunnels: 'Tunnels', Technical: 'Technical' };
+export const LAYERS = {
+  pmc: ['PMC extracts', '#8fd18c'], shared: ['Shared PMC and Scav extracts', '#c9b458'], scav: ['Scav extracts', '#c9a27a'], transit: ['Transits to other maps', '#b79be0'],
+  spawnPmc: ['PMC spawns', '#7fb0c9'], spawnScav: ['Scav spawns', '#a08a6a'], boss: ['Boss areas with chance', '#e0705f'],
+  locks: ['Locked doors', '#d8c15a'], switches: ['Switches', '#9ad0c0'], guns: ['Stationary weapons', '#b0b4b8'], hazards: ['Mines and snipers', '#e0705f'], btr: ['BTR stops', '#8fb7e8'],
+};
+/** Beute-Gruppen: Name, Zeichen, Farbe, Behaelterarten. */
+export const LOOT = {
+  weapon: ['Weapons and ammo', 'W', '#e58a3c', { 'weapon-box': 'Weapon box', 'wooden-ammo-box': 'Ammo box', 'grenade-box': 'Grenade box' }],
+  med: ['Medical', 'M', '#e58fa0', { medbag: 'Medbag', medcase: 'Medcase', 'medical-supply-crate': 'Medical supply crate' }],
+  tech: ['Tech', 'T', '#7fb0e0', { toolbox: 'Toolbox', 'pc-block': 'PC block', 'technical-supply-crate': 'Technical supply crate' }],
+  value: ['Safes and registers', '₽', '#f0d75a', { safe: 'Safe', 'bank-safe': 'Bank safe', 'cash-register': 'Cash register', 'bank-cash-register': 'Bank cash register' }],
+  stash: ['Buried stashes', 'S', '#7fcf8a', { 'buried-barrel-cache': 'Buried barrel cache', 'ground-cache': 'Ground cache', 'shturmans-stash': 'Shturman\'s stash' }],
+  bag: ['Bags, jackets, drawers', 'J', '#c9a6e8', { 'duffle-bag': 'Duffle bag', jacket: 'Jacket', drawer: 'Drawer', 'plastic-suitcase': 'Plastic suitcase' }],
+  crate: ['Crates and supplies', 'C', '#c9b193', { 'wooden-crate': 'Wooden crate', 'ration-supply-crate': 'Ration supply crate' }],
+  body: ['Bodies', 'B', '#b0b4b8', { 'dead-scav': 'Dead Scav', 'scav-body': 'Scav body', 'pmc-body': 'Dead PMC', 'civilian-body': 'Dead civilian', 'lab-technician-body': 'Dead lab technician' }],
+};
+const LOOTOF = Object.fromEntries(Object.values(LOOT).flatMap(g => Object.entries(g[3]).map(([k, n]) => [k, { n, sign: g[1], color: g[2] }])));
+export const PALETTES = { okabe: ['Okabe-Ito', ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7']], bright: ['Tol bright', ['#4477AA', '#EE6677', '#228833', '#CCBB44', '#66CCEE', '#AA3377']], muted: ['Tol muted', ['#CC6677', '#88CCEE', '#DDCC77', '#117733', '#AA4499', '#44AA99', '#999933', '#882255', '#6655bb']] };
+const TYPES = { visit: ['Visit', 0], findQuestItem: ['Find', 1], plantItem: ['Plant', 2], plantQuestItem: ['Plant', 2], mark: ['Mark', 3], shoot: ['Eliminate', 4], useItem: ['Use', 5], extract: ['Extract', 6] };
+export const typeName = t => (TYPES[t] || ['Other'])[0];
+export function pinColor(q, o, prefs) {
+  const pal = (PALETTES[prefs.palette] || PALETTES.okabe)[1];
+  if (prefs.color === 'quest') { if (prefs.colors[q.id]) return prefs.colors[q.id]; let h = 0; for (const c of q.id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return pal[h % pal.length]; }
+  if (prefs.color === 'type') return pal[(TYPES[o.type]?.[1] ?? 6) % pal.length];
+  return null;
+}
+const ink = hex => { const n = parseInt(hex.slice(1), 16), l = 0.3 * (n >> 16) + 0.59 * (n >> 8 & 255) + 0.11 * (n & 255); return l > 130 ? '#16100a' : '#fff'; };
+
+const memory = {}; // Zoom, Ebene je Karte merken
+let sizes = null;
+
+/** Schiebt Punkte auseinander, bis alle mindestens d Pixel Abstand haben. */
+export function spread(ps, d) {
+  const out = ps.map(([x, y], i) => [x + Math.cos(i * 2.4) * 0.01, y + Math.sin(i * 2.4) * 0.01]);
+  for (let n = 0, hit = true; hit && n < 400; n++) {
+    hit = false;
+    for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+      const a = out[i], b = out[j], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l >= d - 0.05) continue;
+      const s = (d - l) / 2 / (l || 1); a[0] -= dx * s; a[1] -= dy * s; b[0] += dx * s; b[1] += dy * s; hit = true;
+    }
+  }
+  return out;
+}
+
+/** groups: nummerierte Orte { id, n, q, p, alts, areas, kind, way, title, color }; pop: offene Vorschau; popHtml baut ihren Inhalt. */
+export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop = null, popHtml, onPop, me = null, trail = [], friends = [], notes = [] }) {
+  const m = MAPS[key], S = 10; // 1 Karteneinheit = 10 px in der Ebene
+  const mem = memory[key] ||= { floor: null, view: null, follow: false, shot: 0 };
+  const floors = (FLOORS[key] || []).filter(f => (m.svg ? f.svg && m.floors.includes(f.svg) : f.tiles)), on = k => !!prefs.layers[k];
+  const [a, b] = m.bounds.map(p => project(key, p[0], p[1]));
+  const box = { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) };
+  el.innerHTML = '<div class="layer"></div><svg class="route" aria-hidden="true"><g class="zones"></g><polyline class="path" fill="none" stroke="#e58a3c" stroke-width="2.5" stroke-dasharray="7 5"/><polyline class="opt" fill="none" stroke="#69b4d8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/><g class="ftrails"></g><polyline class="trail" fill="none" stroke="#7fd0f0" stroke-width="2" stroke-opacity=".65"/><g class="leads"></g></svg><div class="pts"></div><div class="qpop" role="dialog" aria-label="Quest preview" hidden></div><div class="tip" hidden></div><div class="maptools"></div><div class="keyline"></div><div class="credit"></div><div class="coords" hidden></div>';
+  el.tabIndex = 0; el.setAttribute('role', 'group'); el.setAttribute('aria-label', `Map of ${m.name}. Arrow keys pan, plus and minus zoom, 0 shows everything.`);
+  const $ = s => el.querySelector(s), layer = $('.layer'), line = $('.path'), past = $('.trail'), pts = $('.pts'), tip = $('.tip'), tools = $('.maptools'), zones = $('.zones'), leads = $('.leads'), popEl = $('.qpop'), coords = $('.coords');
+  $('.credit').textContent = 'Map: tarkov.dev' + (m.svg ? ' / Shebuka' : '');
+
+  const tiles = (tpl, dim) => {
+    const z = 3, n = 2 ** z, t = (m.tile || 256) / n;
+    for (let x = Math.max(0, Math.floor(box.x / t)); x * t < box.x + box.w; x++) for (let y = Math.max(0, Math.floor(box.y / t)); y * t < box.y + box.h; y++) {
+      const i = new Image(); i.alt = ''; i.draggable = false; i.onerror = () => i.remove(); i.src = tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+      i.style.cssText = `left:${x * t * S}px;top:${y * t * S}px;width:${t * S}px;height:${t * S}px;opacity:${dim ? 0.3 : 1}`; layer.append(i);
+    }
+  };
+  const paint = async () => {
+    const f = floors.find(x => x.n === mem.floor);
+    if (!m.svg) { layer.innerHTML = ''; tiles(m.tiles, !!f); if (f) tiles(f.tiles); return; }
+    try {
+      const url = await svgUrl(key, f?.svg || null), i = new Image(); layer.innerHTML = ''; i.src = url; i.alt = ''; i.draggable = false;
+      i.style.cssText = `left:${box.x * S}px;top:${box.y * S}px;width:${box.w * S}px;height:${box.h * S}px`; layer.append(i);
+    } catch { layer.innerHTML = ''; tip.hidden = false; tip.textContent = 'The map image could not be loaded. Objectives and route are still correct.'; }
+  };
+
+  let nodes = [];
+  const say = t => { if (t) { tip.textContent = t; tip.hidden = false; } else tip.hidden = true; };
+  const add = (cls, p, label, title, tag = 'span', color) => {
+    const n = document.createElement(tag); n.className = cls; n.textContent = label;
+    if (color) { n.style.background = color; n.style.color = ink(color); }
+    if (title) { if (tag === 'button') n.setAttribute('aria-label', title); else n.title = title; n.onmouseenter = n.onfocus = () => say(title); n.onmouseleave = n.onblur = () => say(''); }
+    pts.append(n); const [x, y] = project(key, p.x, p.z); nodes.push({ n, x, y, p, cls }); return n;
+  };
+  const need = e => [e.faction === 'shared' ? 'needs PMC and Scav together or is open to both' : '', e.switches?.length ? 'needs a switch first' : '', e.transferItem ? `Cost: ${e.transferItem.count.toLocaleString('en-US')}× ${M.item(e.transferItem.item)}` : ''].filter(Boolean).join(', ');
+  const mark = (layerKey, p, name, title) => { if (!p) return; const n = add('mark' + (prefs.names && name ? ' named' : ''), p, prefs.names ? name || '' : '', title || name); n.style.setProperty('--c', LAYERS[layerKey][1]); };
+  const build = () => {
+    pts.innerHTML = ''; nodes = [];
+    for (const k of ['pmc', 'shared', 'scav']) if (on(k)) for (const e of info.extracts) if (e.faction === k) { const w = need(e); mark(k, e.position, M.exitName(e.name) + (w && k === 'pmc' ? ' *' : ''), `${M.exitName(e.name)} (${LAYERS[k][0]})${w ? ': ' + w : ''}`); }
+    if (on('transit')) for (const t of info.transits) mark('transit', t.position, M.mapText(t.description), M.mapText(t.description));
+    if (on('spawnPmc')) for (const s of thin(info.spawns.filter(s => s.categories.includes('player') && (s.sides.includes('pmc') || s.sides.includes('all'))), 12)) mark('spawnPmc', s.position, '', 'PMC spawn');
+    if (on('spawnScav')) for (const s of thin(info.spawns.filter(s => s.categories.includes('player') && s.sides.includes('scav')), 12)) mark('spawnScav', s.position, '', 'Scav spawn');
+    if (on('boss')) for (const z of info.bossZones) for (const l of z.zones) mark('boss', l.p, `${M.mapText(z.mob)} ${Math.round(z.chance * 100)} %`, `${M.mapText(z.mob)}: ${Math.round(z.chance * 100)} % chance per raid, ${Math.round(l.chance * 100)} % of that here`);
+    if (on('locks')) for (const l of info.locks) mark('locks', l.position, '', 'Key: ' + M.item(l.key) + (l.needsPower ? ' (needs power)' : ''));
+    if (on('switches')) for (const s of info.switches) mark('switches', s.position, 'Switch', 'Switch');
+    if (on('guns')) for (const g of info.guns) mark('guns', g.position, 'MG/AGS', 'Stationary weapon: ' + M.item(g.stationaryWeapon));
+    if (on('btr')) for (const x of info.btr) mark('btr', x, M.mapText(x.name), 'BTR: ' + M.mapText(x.name));
+    if (prefs.loot.length) for (const l of info.loot) { const kind = M.lootKind[l.lootContainer], x = LOOTOF[kind]; if (x && l.position && prefs.loot.includes(kind)) add('loot', l.position, x.sign, x.n, 'span', x.color); }
+    for (const n of notes) add('pin story', n.p, '✦', n.title, 'button');
+    for (const o of others) add('pin other', o.p, '', o.title, 'button', o.color);
+    // Weitere moegliche Orte desselben Ziels tragen dieselbe Nummer, nur blasser.
+    for (const g of seen()) for (const [i, p] of [...g.alts, g.p].entries()) { const main = i === g.alts.length, n = add(`pin num ${g.kind}${main ? '' : ' alt'}`, p, g.n, g.title, 'button', g.color); nodes[nodes.length - 1].g = main ? g : null; if (g.kind === 'kill') n.innerHTML = GUN; if (g.ring) { n.style.setProperty('--ring', g.ring); n.classList.add('ring'); } n.onclick = () => openPop({ id: g.id, q: g.q?.id, n: g.n, p }); }
+    shade();
+  };
+  // Ziele auf anderen Etagen abblenden; bei bekannter Position hoeher oder tiefer anzeigen.
+  const shade = () => { for (const x of nodes) { if (!x.cls.startsWith('pin') && x.cls !== 'loot') continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
+
+  const turn = p => { const [ax, ay] = project(key, p.x, p.z), [bx, by] = project(key, p.x + p.fx, p.z + p.fz); return `rotate(${Math.atan2(bx - ax, ay - by) * 180 / Math.PI}deg)`; };
+  const crew = friends.map(f => {
+    const n = document.createElement('div'), z = prefs.meSize * 0.85, a = document.createElement('div'), t = document.createElement('span'); n.className = 'friend' + (f.other ? ' faded' : ''); n.style.setProperty('--c', f.color);
+    a.style.cssText = `width:${z}px;height:${z}px;margin:${-z / 2}px 0 0 ${-z / 2}px;transform:${turn(f.me)}`; a.innerHTML = '<svg viewBox="-20 -20 40 40"><path d="M0-19 13 15 0 8-13 15Z" stroke="#101314" stroke-width="2.5" stroke-linejoin="round"/></svg>';
+    t.style.top = z / 2 + 'px'; const b = document.createElement('b'), g = document.createElement('span'); b.textContent = f.name; g.dataset.ago = f.me.t; g.textContent = f.age; t.append(b, ' ', g); if (f.other) t.append(' · other raid'); n.append(a, t); el.append(n); return { n, f };
+  });
+  let you = null;
+  if (me) {
+    you = document.createElement('div'); you.className = 'me'; you.setAttribute('role', 'img'); you.setAttribute('aria-label', 'Your position'); const z = prefs.meSize; you.style.cssText = `width:${z}px;height:${z}px;margin:${-z / 2}px 0 0 ${-z / 2}px`;
+    you.innerHTML = prefs.meStyle === 'dot' ? '<svg viewBox="-20 -20 40 40"><circle r="11" fill="#7fd0f0" stroke="#101314" stroke-width="3"/><path d="M0-20 6-12H-6Z" fill="#7fd0f0"/></svg>' : '<svg viewBox="-20 -20 40 40"><path d="M0-19 13 15 0 8-13 15Z" fill="#7fd0f0" stroke="#101314" stroke-width="2.5" stroke-linejoin="round"/></svg>';
+    you.style.transform = turn(me); el.append(you);
+    if (mem.shot !== me.t) mem.floor = floorOf(floors, me)?.n || null;
+  }
+  const at = p => { const [x, y] = project(key, p.x, p.z); return [v.x + x * v.k, v.y + y * v.k]; };
+  const fit = () => { const k = Math.min(el.clientWidth / box.w, el.clientHeight / box.h) * 0.97; return { k, x: (el.clientWidth - box.w * k) / 2 - box.x * k, y: (el.clientHeight - box.h * k) / 2 - box.y * k }; };
+  let v = mem.view || fit(), lastK = 0;
+  const center = () => { const k = v.k, [x, y] = project(key, me.x, me.z); v = { k, x: el.clientWidth / 2 - x * k, y: el.clientHeight / 2 - y * k }; mem.view = v; };
+  if (me && mem.follow && mem.shot !== me.t) center(); // nur bei neuer Position springen, nicht bei jedem Klick
+  if (me) mem.shot = me.t;
+  const draw = force => {
+    layer.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k / S})`; pts.style.transform = `translate(${v.x}px,${v.y}px)`;
+    if (force || lastK !== v.k) {
+      const nums = nodes.filter(n => n.cls.startsWith('pin num')); spread(nums.map(n => [n.x * v.k, n.y * v.k]), 23).forEach((s, i) => { nums[i].s = s; });
+      for (const { n, x, y, s } of nodes) { n.style.left = (s ? s[0] : x * v.k) + 'px'; n.style.top = (s ? s[1] : y * v.k) + 'px'; } lastK = v.k;
+    }
+    // Verschobene Nummern zeigen mit einer Linie auf ihren echten Ort.
+    leads.innerHTML = nodes.filter(n => n.s && Math.hypot(n.s[0] - n.x * v.k, n.s[1] - n.y * v.k) > 5).map(n => { const x = v.x + n.x * v.k, y = v.y + n.y * v.k; return `<path d="M${x} ${y}L${v.x + n.s[0]} ${v.y + n.s[1]}"/><circle cx="${x}" cy="${y}" r="2.5"/>`; }).join('');
+    if (you) { const [x, y] = at(me); you.style.left = x + 'px'; you.style.top = y + 'px'; }
+    for (const { n, f } of crew) { const [x, y] = at(f.me); n.style.left = x + 'px'; n.style.top = y + 'px'; }
+    $('.ftrails').innerHTML = crew.map(({ f }) => `<polyline fill="none" stroke="${f.color}" stroke-width="2" stroke-opacity=".6" points="${f.trail.map(p => at(p).join()).join(' ')}"/>`).join('');
+    past.setAttribute('points', trail.map(p => at(p).join()).join(' '));
+    const along = k => nodes.filter(n => n.g?.kind === k).map(n => `${v.x + n.x * v.k},${v.y + n.y * v.k}`), main = [...(me ? [at(me).join()] : []), ...along('main')], opt = along('rest');
+    line.setAttribute('points', main.join(' ')); el.querySelector('.opt').setAttribute('points', opt.length ? [...main.slice(-1), ...opt].join(' ') : '');
+    el.querySelector('.keyline').innerHTML = (main.length ? '<span><i style="border-color:#e58a3c"></i>Route</span>' : '') + (opt.length ? '<span><i style="border-color:#69b4d8;border-top-style:dotted"></i>Optional route</span>' : '') + (groups.some(g => g.kind === 'kill') ? `<span class="kkey">${GUN}Fight in this area</span>` : '');
+    zones.innerHTML = seen().flatMap(g => g.areas.map(a => `<polygon class="area" points="${a.map(p => at(p).join()).join(' ')}" style="--c:${g.color || { rest: '#69b4d8', kill: '#ee7a66' }[g.kind] || '#f0a24a'}"/>`)).join('') + (on('hazards') ? info.hazards.filter(h => h.outline?.length).map(h => `<polygon points="${h.outline.map(p => at(p).join()).join(' ')}" fill="#e0705f" fill-opacity="${prefs.zone}" stroke="#e0705f" stroke-opacity=".6" ${h.hazardType === 'sniper' ? 'stroke-dasharray="4 3"' : ''}/>`).join('') : '');
+    placePop();
+  };
+  /* Vorschau zu einer Nummer */
+  const placePop = () => {
+    if (!pop) return; const n = nodes.find(x => x.g?.id === pop.id && x.p === pop.p), [px, py] = n?.s ? [v.x + n.s[0], v.y + n.s[1]] : at(pop.p), w = popEl.offsetWidth, h = popEl.offsetHeight;
+    const left = px + 20 + w < el.clientWidth - 8 ? px + 20 : px - 20 - w;
+    popEl.style.left = Math.max(8, Math.min(el.clientWidth - w - 8, left)) + 'px'; popEl.style.top = Math.max(8, Math.min(el.clientHeight - h - 8, py - 30)) + 'px';
+  };
+  const showPop = () => { popEl.hidden = !pop; if (pop) { popEl.innerHTML = popHtml(pop); popEl.querySelector('[data-close]').onclick = () => openPop(null); placePop(); } };
+  const openPop = p => { pop = p; onPop(p); showPop(); };
+  const zoom = (f, cx = el.clientWidth / 2, cy = el.clientHeight / 2) => {
+    const lo = fit().k * 0.7, k = Math.min(lo * 25, Math.max(lo, v.k * f)); f = k / v.k;
+    v = { k, x: cx - (cx - v.x) * f, y: cy - (cy - v.y) * f }; mem.view = v; draw();
+  };
+  const step = () => 1 + 0.4 * prefs.zoomSpeed; // nur Knoepfe und Tasten zoomen, das Mausrad scrollt die Seite
+  const pan = (x, y) => { v = { ...v, x: v.x + x, y: v.y + y }; mem.view = v; draw(); };
+  const whole = () => { v = fit(); mem.view = null; draw(); };
+  const spot = e => { const r = el.getBoundingClientRect(), ux = (e.clientX - r.left - v.x) / v.k, uy = (e.clientY - r.top - v.y) / v.k; return unproject(key, ux, uy); };
+  let cursor = null;
+  let drag = null;
+  el.onpointerdown = e => { if (e.target.closest('button, .mapmenu, .qpop')) return; drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; el.setPointerCapture(e.pointerId); };
+  el.onpointermove = e => {
+    if (prefs.cursor) { cursor = spot(e); coords.hidden = false; coords.textContent = `x ${cursor[0].toFixed(1)}  z ${cursor[1].toFixed(1)}  (C copies)`; }
+    if (!drag) return; pan(e.clientX - drag.x, e.clientY - drag.y); drag = { ...drag, x: e.clientX, y: e.clientY };
+  };
+  el.onpointerup = el.onpointercancel = e => { if (drag && pop && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) openPop(null); drag = null; };
+  el.onkeydown = e => {
+    if (e.key === 'Escape' && pop) return openPop(null);
+    if (e.target !== el || e.ctrlKey || e.metaKey || e.altKey) return; const s = 60 * prefs.panSpeed, k = { ArrowLeft: [s, 0], ArrowRight: [-s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key];
+    if (k) pan(...k); else if (e.key === '+') zoom(step()); else if (e.key === '-') zoom(1 / step()); else if (e.key === '0') whole(); else if (e.key === 'c' && cursor) navigator.clipboard?.writeText(cursor.map(x => x.toFixed(2)).join(', ')); else return;
+    e.preventDefault();
+  };
+
+  const tool = (label, title, active, fn, cls = '') => { const x = document.createElement('button'); x.textContent = label; x.title = title; x.className = (active ? 'on ' : '') + cls; x.onclick = () => { fn(); buildTools(); }; tools.append(x); return x; };
+  /** Beute: je Gruppe an oder aus, darunter die einzelnen Behaelterarten dieser Karte. */
+  const lootMenu = d => {
+    const n = {}; for (const l of info.loot) { const k = M.lootKind[l.lootContainer]; n[k] = (n[k] || 0) + 1; }
+    const h = document.createElement('p'); h.className = 'mhead'; h.textContent = info.loot.length ? 'Loot' : 'Loot: no data for this map'; d.append(h);
+    const row = (parent, label, count, color, sign) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; l.append(i); if (sign) { const s = document.createElement('b'); s.className = 'lsign'; s.style.background = color; s.textContent = sign; l.append(s); } l.append(`${label} (${count})`); parent.append(l); return i; };
+    const set = (kinds, val) => { prefs.loot = [...prefs.loot.filter(k => !kinds.includes(k)), ...(val ? kinds : [])]; onPref('loot', prefs.loot); build(); draw(true); };
+    for (const [id, [name, sign, color, all]] of Object.entries(LOOT)) {
+      const kinds = Object.keys(all), here = kinds.filter(k => n[k]); if (!here.length) continue;
+      const g = row(d, name, here.reduce((s, k) => s + n[k], 0), color, sign), subs = [];
+      const sync = () => { const c = here.filter(k => prefs.loot.includes(k)).length; g.checked = c === here.length; g.indeterminate = c > 0 && c < here.length; subs.forEach(([k, i]) => { i.checked = prefs.loot.includes(k); }); };
+      g.onchange = () => { set(kinds, g.checked); sync(); };
+      if (here.length > 1) { const x = document.createElement('details'), s = document.createElement('summary'); s.textContent = 'Pick individually'; x.append(s); x.open = !!mem['loot:' + id]; x.ontoggle = () => { mem['loot:' + id] = x.open; }; for (const k of here) { const i = row(x, all[k], n[k]); i.onchange = () => { set([k], i.checked); sync(); }; subs.push([k, i]); } d.append(x); }
+      sync();
+    }
+  };
+  const seen = () => groups.filter(g => (g.kind === 'story' ? prefs.story : g.kind === 'start' ? prefs.start : g.kind === 'rest' ? prefs.rest : true));
+  let open = mem.menu || false;
+  const buildTools = () => {
+    tools.innerHTML = '';
+    if (floors.length) tool('Main floor', 'Show main floor', !mem.floor, () => { mem.floor = null; paint(); shade(); });
+    for (const f of floors) tool(FLOORNAME[f.n] || f.n, 'Show floor', mem.floor === f.n, () => { mem.floor = f.n; paint(); shade(); });
+    if (me) tool('Follow me', 'Keep the map centered on you without zooming', mem.follow, () => { mem.follow = !mem.follow; if (mem.follow) { center(); draw(); } });
+    tool('Filter', 'Choose what the map shows', open, () => { open = mem.menu = !open; }).setAttribute('aria-expanded', open);
+    tool('+', 'Zoom in', false, () => zoom(step())); tool('−', 'Zoom out', false, () => zoom(1 / step())); tool('All', 'Show the whole map', false, whole);
+    tool(document.fullscreenElement === el ? 'Exit fullscreen' : 'Fullscreen', 'Map in fullscreen', false, () => { document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen?.(); });
+    if (!open) return;
+    const d = document.createElement('div'); d.className = 'mapmenu';
+    const box = (label, val, fn, c) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.checked = val; i.onchange = () => { fn(i.checked); build(); draw(true); }; l.append(i); if (c) { const s = document.createElement('i'); s.style.background = c; l.append(s); } l.append(label); d.append(l); };
+    for (const [k, [n, c]] of Object.entries(LAYERS)) box(n, on(k), x => { prefs.layers = { ...prefs.layers, [k]: x }; onPref('layers', prefs.layers); }, c);
+    for (const [k, n, c] of [['rest', 'Optional route', '#69b4d8'], ['story', 'Active story steps', '#c9a6e8'], ['start', 'Startable story chapters', '#c9a6e8']]) box(`${n} (${groups.filter(g => g.kind === k).length})`, prefs[k], x => { prefs[k] = x; if (!x && pop && (k === 'rest') === !!pop.q) openPop(null); onPref(k, x); }, c);
+    lootMenu(d);
+    box('Show names', prefs.names, x => { prefs.names = x; onPref('names', x); });
+    box('Coordinates at the cursor', prefs.cursor, x => { prefs.cursor = x; onPref('cursor', x); if (!x) coords.hidden = true; });
+    tools.append(d);
+  };
+  build(); buildTools(); paint(); draw(true); showPop();
+  sizes?.disconnect(); sizes = new ResizeObserver(() => { if (!mem.view) v = fit(); draw(true); }); sizes.observe(el);
+  el.onfullscreenchange = () => { buildTools(); };
+}
+
+function thin(list, d) { const out = []; for (const s of list) if (!out.some(o => Math.hypot(o.position.x - s.position.x, o.position.z - s.position.z) < d)) out.push(s); return out; }
+/** Umkehrung von project(): aus drei Stuetzpunkten, da die Abbildung affin ist. */
+export function unproject(key, u, v) {
+  const o = project(key, 0, 0), x = project(key, 1, 0), z = project(key, 0, 1), a = x[0] - o[0], b = z[0] - o[0], c = x[1] - o[1], d = z[1] - o[1], det = a * d - b * c, p = u - o[0], q = v - o[1];
+  return [(p * d - b * q) / det, (a * q - p * c) / det];
+}

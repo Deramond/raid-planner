@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raid Planner</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='none' stroke='%23e58a3c' stroke-width='2'/><circle cx='8' cy='8' r='2' fill='%23e58a3c'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <strong class="brand">Raid Planner</strong>
+  <nav id="tabs" aria-label="Views"></nav>
+  <div id="status"></div>
+</header>
+<div id="notice" role="status"></div>
+<main id="view"><p class="loading">Loading quest data and logs …</p></main>
+<div id="toast" role="status" hidden></div>
+<div id="ctip" hidden></div>
+<dialog id="find" aria-label="Search"></dialog>
+<dialog id="wizard" aria-label="Setup"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

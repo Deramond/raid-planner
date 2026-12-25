@@ -1,0 +1,5 @@
+# Persoenlicher Stand, Sicherungen und Zwischenspeicher
+data/
+.claude/
+*.log
+_logs.json

@@ -1,0 +1,47 @@
+// Nachschlagen: Munition, Panzerplatten, Bosse, Saison, Links.
+import { S, D, ui, get, loadItems } from './core.js';
+import { MAPS } from './maps.js';
+import { esc, num, day, when, seg, opt, ext, icon, traderName, many } from './ui.js';
+
+const vw = () => (S.view.data = { tab: 'ammo', cal: '', sort: 'pen', cls: '', ...S.view.data });
+export function view() { const f = vw(); return `<div class="filters">${seg('dt', f.tab, [['ammo', 'Ammo'], ['armor', 'Armor plates'], ['boss', 'Bosses'], ['season', 'Season'], ['links', 'Links']])}</div>${{ ammo, armor, boss, season, links }[f.tab](f)}`; }
+const wait = () => { if (D.M.items) return ''; loadItems().then(() => ui.redraw(), () => {}); return '<p class="loading">Loading items …</p>'; };
+const calName = c => c.replace(/^Caliber/, '').replace(/^(5|7)(\d\d)x/, '$1.$2x').replace(/^127x/, '12.7x').replace(/^(93|86|57|58|68|46)x/, m => m[0] + '.' + m.slice(1)).replace(/^366/, '.366 ').replace(/x(\d+)([A-Z])/, 'x$1 $2').replace('x', '×').replace('1mm', '1 mm');
+
+function ammo(f) {
+  const w = wait(); if (w) return w;
+  const all = Object.values(D.M.items).filter(i => i.p?.propertiesType === 'ItemPropertiesAmmo' && i.p.damage && !i.types.includes('grenade')).map(i => ({ i, c: i.p.caliber, dmg: i.p.damage * (i.p.projectileCount || 1), pen: i.p.penetrationPower, frag: i.p.fragmentationChance || 0, arm: i.p.armorDamage }));
+  const cals = [...new Set(all.map(a => a.c))].filter(Boolean).sort(), cur = f.cal && cals.includes(f.cal) ? f.cal : '', l = all.filter(a => !cur || a.c === cur), X = 620, Y = 340, mx = Math.ceil(Math.min(260, Math.max(...all.map(a => a.dmg))) / 20) * 20, my = Math.ceil(Math.max(...all.map(a => a.pen)) / 10) * 10;
+  const px = d => 46 + (X - 60) * Math.min(d, mx) / mx, py = p => Y - 34 - (Y - 50) * p / my;
+  const s = { pen: (a, b) => b.pen - a.pen, dmg: (a, b) => b.dmg - a.dmg, name: (a, b) => a.i.name.localeCompare(b.i.name, 'en') }[f.sort];
+  const src = a => a.i.buy.length ? a.i.buy.map(b => `${traderName(b.t)} ${b.l}${b.q ? ' (quest)' : ''}`).join(', ') : D.M.craft[a.i.id] ? 'craft' : 'raid only';
+  return `<div class="filters"><label>Caliber <select data-a="dv" data-k="cal">${opt('', 'All', cur)}${cals.map(c => opt(c, calName(c), cur)).join('')}</select></label><label>Sort by <select data-a="dv" data-k="sort">${opt('pen', 'Penetration', f.sort)}${opt('dmg', 'Damage', f.sort)}${opt('name', 'Name', f.sort)}</select></label></div>
+  <section class="panel"><h2>Damage and penetration${cur ? `, ${esc(calName(cur))}` : ''}</h2><svg class="chart" viewBox="0 0 ${X} ${Y}" role="img" aria-label="Scatter chart: damage to the right, penetration upwards. Values are in the table below.">
+    ${Array.from({ length: my / 10 + 1 }, (_, k) => `<line x1="46" x2="${X - 14}" y1="${py(k * 10)}" y2="${py(k * 10)}"/><text x="38" y="${py(k * 10) + 4}" text-anchor="end">${k * 10}</text>`).join('')}${Array.from({ length: Math.floor(mx / 40) + 1 }, (_, k) => `<text x="${px(k * 40)}" y="${Y - 16}" text-anchor="middle">${k * 40}</text>`).join('')}<text x="${X - 14}" y="${Y - 2}" text-anchor="end">Damage</text><text x="46" y="11">Penetration</text>
+    ${cur ? all.filter(a => a.c !== cur).map(a => `<circle class="back" cx="${px(a.dmg)}" cy="${py(a.pen)}" r="3"/>`).join('') : ''}${l.map(a => `<circle class="dot" tabindex="0" cx="${px(a.dmg)}" cy="${py(a.pen)}" r="5" data-tip="${esc(a.i.name)}: ${a.dmg} damage, ${a.pen} penetration"/>`).join('')}${cur && l.length <= 14 ? l.map(a => `<text x="${px(a.dmg) + 8}" y="${py(a.pen) + 4}">${esc(a.i.short)}</text>`).join('') : ''}</svg></section>
+  <div class="panel scrollx"><table><tr><th>Ammo</th><th class="r">Penetration</th><th class="r">Damage</th><th class="r">Armor damage</th><th class="r">Fragmentation</th><th>Source</th></tr>${l.sort(s).map(a => `<tr><td>${esc(a.i.name)}</td><td class="r">${a.pen}</td><td class="r">${a.dmg}${a.i.p.projectileCount > 1 ? ` <span class="dim">(${a.i.p.projectileCount}×${a.i.p.damage})</span>` : ''}</td><td class="r">${a.arm ?? ''}</td><td class="r">${Math.round(a.frag * 100)} %</td><td class="small">${esc(src(a))}</td></tr>`).join('')}</table></div>`;
+}
+function armor(f) {
+  const w = wait(); if (w) return w;
+  const all = Object.values(D.M.items).filter(i => i.types.includes('armorPlate') && i.p), cl = [...new Set(all.map(i => i.p.class))].filter(Boolean).sort(), l = all.filter(i => !f.cls || i.p.class === +f.cls).sort((a, b) => b.p.class - a.p.class || b.p.durability - a.p.durability), pc = v => (v ? `${num(Math.round(v * (Math.abs(v) < 1 ? 1000 : 10)) / 10)} %` : '0 %');
+  return `<div class="filters"><label>Class <select data-a="dv" data-k="cls">${opt('', 'All', f.cls)}${cl.map(c => opt(c, c, f.cls)).join('')}</select></label></div><div class="panel scrollx"><table><tr><th>Plate</th><th class="r">Class </th><th class="r">Durability</th><th class="r">Speed</th><th class="r">Turning</th><th class="r">Ergonomics</th><th>Buy</th></tr>${l.map(i => `<tr><td>${esc(i.name)}</td><td class="r">${i.p.class}</td><td class="r">${i.p.durability}</td><td class="r">${pc(i.p.speedPenalty)}</td><td class="r">${pc(i.p.turnPenalty)}</td><td class="r">${pc(i.p.ergoPenalty)}</td><td class="small">${esc(i.buy.map(b => `${traderName(b.t)} ${b.l}, ${num(b.p)} ₽`).join('; ') || 'raid only')}</td></tr>`).join('')}</table></div>`;
+}
+function boss() {
+  const I = D.M.info, rows = Object.keys(I).filter(k => MAPS[k] && I[k].bossZones.length);
+  return `<p class="small dim" style="margin-bottom:12px">Base chance per raid from the game data. The map shows the locations under “Filter”.</p><div class="list">${rows.map(k => { const g = D.M.goons[k], m = {}; for (const b of I[k].bossZones) { const x = m[D.M.mapText(b.mob)] ||= { c: 0, z: [] }; x.c = Math.max(x.c, b.chance); x.z.push(...b.zones); } return `<article class="quest"><h3>${esc(MAPS[k].name)}</h3>${Object.entries(m).sort((a, b) => b[1].c - a[1].c).map(([n, x]) => `<div class="lrow small"><span>${esc(n)}<span class="dim block">${[...new Set(x.z.map(z => D.M.mapText(z.name)))].slice(0, 6).map(esc).join(', ')}</span></span><b>${Math.round(x.c * 100)} %</b></div>`).join('')}${g ? `<p class="small dim">Goons last reported: ${when(g)}</p>` : ''}</article>`; }).join('')}</div>`;
+}
+
+let se = null, seErr = false;
+function season() {
+  if (!se && !seErr) { Promise.all([get('/api/data/pvp-season/season'), get('/api/data/pvp-season/season_' + S.lang, true)]).then(([a, b]) => { se = { d: a.data, t: b?.data || {} }; ui.redraw(); }, () => { seErr = true; ui.redraw(); }); return '<p class="loading">Loading season …</p>'; }
+  if (seErr) return '<p class="empty">There is no season data right now.</p>';
+  const { d, t } = se, T = k => t[k] || '', per = d.perks?.personal || [], on = new Set(S.perks), sum = per.filter(p => on.has(p.id)).reduce((s, p) => s + (p.points || 0), 0), clash = p => per.filter(x => on.has(x.id) && x.id !== p.id && ((p.exclusiveToPerks || []).includes(x.id) || (x.exclusiveToPerks || []).includes(p.id)));
+  const card = (p, pick) => { const c = pick ? clash(p) : []; return `<label class="quest item">${p.imageLink ? `<img loading="lazy" alt="" src="${esc(p.imageLink)}">` : '<span></span>'}<span><b>${esc(T(p.id + ' name') || 'Modifier')}</b>${p.points != null ? ` <span class="tag">${p.points} points</span>` : ''}<span class="small block">${esc(T(p.id + ' description'))}</span>${c.length ? `<span class="small dim">Conflicts with: ${c.map(x => esc(T(x.id + ' name'))).join(', ')}</span>` : ''}</span>${pick ? `<input type="checkbox" data-a="perk" data-id="${p.id}" ${on.has(p.id) ? 'checked' : ''} ${c.length && !on.has(p.id) ? 'disabled' : ''}>` : '<span></span>'}</label>`; };
+  return `<h1>${esc(T(d.name) || 'Season')}</h1><p class="dim" style="margin:4px 0 14px">${day(d.start)} to ${day(d.end)}${d.end < Date.now() ? ', ended' : ''}</p><h2>Plan your own modifiers: ${sum} points</h2><p class="acts" style="margin-bottom:10px"><button data-a="perk0" ${on.size ? '' : 'disabled'}>Clear selection</button></p><div class="list">${per.map(p => card(p, true)).join('')}</div>${(d.perks?.common || []).length ? `<h2 style="margin-top:18px">Applies to everyone</h2><div class="list">${d.perks.common.map(p => card(p)).join('')}</div>` : ''}`;
+}
+const LINKS = [['Game data', [['tarkov.dev', 'https://tarkov.dev', 'Data source of this tool: quests, maps, items'], ['Escape from Tarkov Wiki', 'https://escapefromtarkov.fandom.com', 'Quest guides and story'], ['Goon tracker', 'https://tarkov.dev/boss/goons', 'Latest sightings']]], ['Official', [['Patch notes', 'https://www.escapefromtarkov.com/news', 'News from Battlestate Games'], ['Server status', 'https://status.escapefromtarkov.com', 'Outages and maintenance']]], ['Tools', [['TarkovTracker', 'https://tarkovtracker.org', 'Model for the feature set'], ['Maps by tarkov.dev', 'https://tarkov.dev/maps', 'Interactive maps']]]];
+const links = () => `<div class="list">${LINKS.map(([h, l]) => `<section class="panel"><h2>${h}</h2>${l.map(([n, u, t]) => `<p style="margin-bottom:8px"><a href="${u}" target="_blank" rel="noreferrer">${n}</a><span class="small dim block">${t}</span></p>`).join('')}</section>`).join('')}</div>`;
+
+export const act = { dt: (d, e, r) => { vw(); S.view.data.tab = d.v; r('save'); }, perk0: (d, e, r) => { S.perks = []; r('save'); } };
+export const chg = { dv: (d, e, r) => { vw(); S.view.data[d.k] = e.value; r('save'); }, perk: (d, e, r) => { S.perks = S.perks.filter(x => x !== d.id); if (e.checked) S.perks.push(d.id); r('save'); } };
+export { ext, icon, many };
