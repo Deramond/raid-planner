@@ -56,7 +56,8 @@ export function mount() {
 
 /* ---------- Dateien ---------- */
 const backup = async r => { const x = await post('/api/backup', r).catch(() => null); if (!x?.ok) throw new Error('Backup failed, nothing was changed.'); };
-async function restore(j) { const rev = S.rev; C.replaceState(j); S.rev = rev; await C.save(true); location.reload(); }
+/** keepTeam: Eine Sicherung bringt den Fortschritt zurueck, beendet aber nicht das laufende Team. */
+async function restore(j, keepTeam = true) { const rev = S.rev, room = S.room, name = S.name; C.replaceState(j); if (keepTeam && room.code) { S.room = room; S.name = name; } S.rev = rev; await C.save(true); location.reload(); }
 export async function readFile(file, r) {
   try {
     if (file.size > 5e6) throw new Error('The file is too large.');
@@ -100,7 +101,7 @@ export const act = {
   wipe: async (d, e, r) => {
     if (!confirm({ mode: `Delete all entries for ${MODES[mode()]}? A backup is made first.`, prefs: 'Reset display, map options and filters?', all: 'Really delete everything, including archive and team? A backup is made first.' }[d.w])) return;
     try { await backup('reset'); } catch (x) { return toast(x.message); }
-    if (d.w === 'all') return restore({ setup: true }); if (d.w === 'prefs') Object.assign(S, { prefs: {}, map: {}, view: {}, presets: [] }); else for (const k of [...C.RUNKEYS, 'level', 'pins', 'hiddenQ', 'ach', 'since', 'prestige', 'prestigeAt', 'archive', 'journal']) delete S[k][mode()];
+    if (d.w === 'all') return restore({ setup: true }, false); if (d.w === 'prefs') Object.assign(S, { prefs: {}, map: {}, view: {}, presets: [] }); else for (const k of [...C.RUNKEYS, 'level', 'pins', 'hiddenQ', 'ach', 'since', 'prestige', 'prestigeAt', 'archive', 'journal']) delete S[k][mode()];
     toast('Reset done'); r('calc');
   },
   player: async (d, e, r) => {
