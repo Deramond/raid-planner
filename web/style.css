@@ -21,7 +21,7 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); m
 summary { cursor: pointer; padding: 2px 0; } summary:hover { color: #fff; }
 kbd { font: 11px "Segoe UI", sans-serif; color: var(--dim); }
 .dim { color: var(--dim); } .small { font-size: 12.5px; } .loading, .empty { padding: 26px; color: var(--dim); }
-.block { display: block; } .nowrap { white-space: nowrap; } .pre { white-space: pre-line; } .r { text-align: right; font-variant-numeric: tabular-nums; } .mark-ok { color: var(--ok); }
+.block { display: block; } .nowrap { white-space: nowrap; } .pre { white-space: pre-line; } .r { text-align: right; font-variant-numeric: tabular-nums; } .mark-ok { color: var(--ok); } .mark-warn { color: var(--accent); }
 .inline { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; } .inline-h { display: inline; }
 .link { background: none; border: 0; padding: 0; color: var(--info); text-align: left; } .link:hover { background: none; text-decoration: underline; text-underline-offset: 2px; }
 
