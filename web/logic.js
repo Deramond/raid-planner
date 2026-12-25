@@ -168,7 +168,8 @@ export function resolveBase(model, events, manual, since = 0) {
       if (!model.quests[r.id]) continue;
       const cur = base[r.id];
       const want = r.status.includes('active') ? 'active' : r.status.includes('complete') ? 'done' : 'failed';
-      if (!cur || (cur.src !== 'manual' && !satisfies(cur.s, r.status))) base[r.id] = { s: want, src: 'inferred', t: 0 };
+      // Ein Abschluss aus dem Log bleibt: Manche Folgequests verlangen den Vorgaenger nur "aktiv" und wuerden ihn sonst wieder oeffnen.
+      if (!cur || (cur.src !== 'manual' && !(cur.src === 'log' && cur.s === 'done') && !satisfies(cur.s, r.status))) base[r.id] = { s: want, src: 'inferred', t: 0 };
       infer(r.id, seen);
     }
   };
