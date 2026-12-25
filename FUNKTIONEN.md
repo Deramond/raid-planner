@@ -35,6 +35,8 @@ Zusätzlich, ohne Gegenstück bei TarkovTracker: Kartenempfehlung mit Punktzahl,
 
 Nur für einen Raid: Quests auslassen ("Not this raid") und den Ausgang wählen, wenn Quests verschiedene verlangen. Beides endet mit dem nächsten Raid.
 
+Benötigte Items sind abwählbar: Route und Kartenwertung lassen dann weg, was sie braucht. Gilt, bis das Item wieder angehakt wird.
+
 ## Anders gelöst
 
 - **Team:** ohne Anmeldung, nur mit Einladungscode. Verschlüsselt (AES-GCM, Schlüssel aus dem Code) über die öffentlichen MQTT-Vermittler EMQX und HiveMQ; ein eigener Vermittler ist möglich. Austausch über Dateien geht weiterhin.

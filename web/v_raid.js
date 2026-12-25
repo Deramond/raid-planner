@@ -86,7 +86,7 @@ const teamBar = key => (S.room.code ? `<div class="teambar"><button class="link"
 export function view() {
   const best = D.rank[0], key = raidKey(), p = planOf(key);
   if (!p) return '<p class="empty">All maps are hidden. Show at least one in the settings.</p>';
-  const max = best.score || 1, pack = L.packList(p, D.prog), optPack = L.packList({ key, picks: p.rest }, D.prog), more = viewPack(p, { ...optPack, keys: optPack.keys.filter(x => !pack.keys.some(y => y.id === x.id)) }, true), info = D.M.info[key], nums = numbers(groupsOf(p, key)), nr = o => nums[o.id] || 'map';
+  const max = best.score || 1, no = D.ctx.without, pack = L.packList(p, D.prog, no), optPack = L.packList({ key, picks: p.rest }, D.prog, no), more = viewPack(p, { ...optPack, keys: optPack.keys.filter(x => !pack.keys.some(y => y.id === x.id)) }, true), info = D.M.info[key], nums = numbers(groupsOf(p, key)), nr = o => nums[o.id] || 'map';
   D.series ||= L.planSeries(D.ctx, D.base, D.prof, S.goal, per('pins', []), D.keys, 6);
   const anyActive = Object.values(D.st).some(x => x.s === 'active'), isBest = key === best.key && best.score > 0;
   const clock = gameClock(Date.now(), D.clock), here = storyHere(key), starts = startsHere(key), side = mpref('side'), goon = D.M.goons[key], srv = D.live?.key === key && D.live.srv;
@@ -94,7 +94,7 @@ export function view() {
   const first = c => Math.min(999, ...objsOf(c).map(o => Math.abs(nums[o.id]) || 999)), sort = l => l.slice().sort((a, b) => first(a) - first(b));
   const mateCard = c => `<article class="quest" id="rq-${c.q.id}"><h3>${esc(c.q.name)}</h3><p class="small dim">Quest of ${people(doers(c, objsOf(c)))}</p>${objsOf(c).map(o => mateRow(o, nr(o), mateOf(c.mates.find(m => m.parts.some(x => x.o === o))?.id)?.prog)).join('')}${questInfo(c.q)}</article>`;
   const card = c => { if (!c.mine) return mateCard(c); const s = D.st[c.q.id].s, w = doers(c, objsOf(c)), v = D.values[c.q.id]; return `<article class="quest" id="rq-${c.q.id}"><div class="qhead"><h3>${esc(c.q.name)}</h3><span class="nowrap">${s === 'active' ? `<button class="mini" data-a="set" data-q="${c.q.id}" data-s="done" title="Mark the whole quest as completed">✓ Quest</button>` : ''}${skipBtn(c.q)}${star(c.q)}</span></div>
-    <p class="small dim">${esc(traderName(c.q.trader))}${v?.unlocks ? ` · leads to ${many(v.unlocks, 'quest', 'quests')}` : ''}${s === 'available' ? ' <span class="tag warn">accept first</span>' : ''}${c.finishes ? ` <span class="tag ok">${c.needsItems ? 'raid part completable' : 'completable'}</span>` : ''}${shown(c.q) ? '' : ' <span class="tag">hidden on the map</span>'}${w.length ? ` · with ${people(w)}` : ''}</p>${c.parts.map(x => objRow(x.o, nr(x.o))).join('')}${objsOf(c).filter(o => !mine(c, o)).map(o => mateRow(o, nr(o), w[0]?.prog)).join('')}${c.any.map(o => objRow(o, 'map')).join('')}${c.other.map(o => `<p class="small dim">Needs another exit: ${esc(o.text)}</p>`).join('')}${questInfo(c.q)}</article>`; };
+    <p class="small dim">${esc(traderName(c.q.trader))}${v?.unlocks ? ` · leads to ${many(v.unlocks, 'quest', 'quests')}` : ''}${s === 'available' ? ' <span class="tag warn">accept first</span>' : ''}${c.finishes ? ` <span class="tag ok">${c.needsItems ? 'raid part completable' : 'completable'}</span>` : ''}${shown(c.q) ? '' : ' <span class="tag">hidden on the map</span>'}${w.length ? ` · with ${people(w)}` : ''}</p>${c.parts.map(x => objRow(x.o, nr(x.o))).join('')}${objsOf(c).filter(o => !mine(c, o)).map(o => mateRow(o, nr(o), w[0]?.prog)).join('')}${c.any.map(o => objRow(o, 'map')).join('')}${c.other.map(o => `<p class="small dim">Needs another exit: ${esc(o.text)}</p>`).join('')}${c.lack.map(x => `<p class="small dim">Left out without ${esc(D.M.item(x.item))}: ${esc(x.o.text)}</p>`).join('')}${questInfo(c.q)}</article>`; };
   const theirs = p.picks.filter(c => !c.mine).length;
   return `${teamBar(key)}${anyActive ? '' : '<div class="panel note">No active quest known yet. Under “Quests”, mark what you have accepted. After that the logs take over.</div>'}
   <nav class="maps" aria-label="Map ranking">${D.rank.map(r => `<button class="${r.key === key ? 'on' : ''} ${r.score ? '' : 'zero'}" data-a="map" data-m="${r.key}" aria-pressed="${r.key === key}" title="${esc(MAPS[r.key].name)}: ${r.picks.length ? `${many(r.picks.length, 'quest', 'quests')}, ${r.finishes.length} completable` : 'nothing to do'}"><span class="mn">${esc(short(r.key))}</span><span class="ms">${r.score ? Math.round(100 * r.score / max) : '–'}</span><i style="width:${100 * r.score / max}%"></i></button>`).join('')}</nav>
@@ -102,7 +102,7 @@ export function view() {
     <span class="small dim">In game <span id="clock">${clock.join(' or ')}</span> · ${info.minutes} min${info.players ? ` · ${esc(info.players)} players` : ''}${goon && Date.now() - goon < 6048e5 ? ` · Goons last seen ${when(goon)}` : ''}${srv ? ` · Server ${esc(S.prefs.privacy ? srv.split('-')[0] : srv.split(' ')[0])}` : ''}</span>
     <span class="facts"><span><b>${p.picks.length}</b> quests${theirs ? ` (${theirs} of teammates)` : ''}${p.rest.length ? ` + ${p.rest.length} optional` : ''}</span><span><b>${p.finishes.length}</b> completable</span><span><b>≈ ${Math.round(p.minutes)}</b> min</span><span><b>${num(Math.round(p.route.meters))}</b> m</span></span></div>
   <div class="plan ${side ? '' : 'wide'}">
-    <section>${viewMe(p, key)}<div class="map" id="map" ${mpref('tall') ? `style="height:${mpref('tall')}px"` : ''}></div><div class="panel pack"><h2>Required items</h2><div class="packlist">${viewPack(p, pack) || '<p class="dim">Nothing special needed.</p>'}</div>${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}</div>${legend(p)}</section>
+    <section>${viewMe(p, key)}<div class="map" id="map" ${mpref('tall') ? `style="height:${mpref('tall')}px"` : ''}></div><div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, pack) || '<p class="dim">Nothing special needed.</p>'}</div>${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${viewLack(p)}</div>${legend(p)}</section>
     <button class="sidebtn" data-a="side" aria-expanded="${side}" title="${side ? 'Hide the quest menu' : 'Show the quest menu'}">${side ? '›' : `<span>‹ Quests (${p.picks.length + p.rest.length})</span>`}</button>
     <aside class="side" ${side ? '' : 'hidden'}>
       <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['kappa', 'Kappa']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span><label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label></div>
@@ -152,8 +152,14 @@ function viewMe(p, key) {
   return `<div class="nextup"><div><p class="small dim">Next: ${esc(s.stop.q.name)}${w.length ? ` · ${own ? 'with' : 'for'} ${people(w)}` : ''}</p><p>${esc(o.text)}</p><p><b>${Math.round(b.meters)} m, ${b.dir}</b>${Math.abs(h) >= 4 ? `, ${Math.abs(h)} m ${h > 0 ? 'higher' : 'lower'}` : ''} · ${time}</p></div>${own ? `<button class="go" data-a="cnt" data-o="${o.id}" data-d="all">Done</button>` : ''}</div>`;
 }
 
+const box = (i, n, name, sub, off) => `<label class="item need ${off ? 'off' : ''}"><b>${n ? n + '×' : ''}</b>${icon(i)}<span>${name}<span class="small dim block">${sub}</span></span><input type="checkbox" data-a="take" data-i="${i}" ${off ? '' : 'checked'} title="${off ? 'Take it along again' : 'Leave it out of the plan'}"></label>`;
+/** Abgewaehlte Gegenstaende dieser Karte samt den Quests, die dadurch wegfallen. */
+function viewLack(p) {
+  const by = new Map(); for (const x of p.lack) by.set(x.item, (by.get(x.item) || new Set()).add(x.q.name)); if (!by.size) return '';
+  return `<h3 class="dim">Not taking</h3><div class="packlist">${[...by].map(([i, l]) => box(i, 0, esc(D.M.item(i)), `Leaves out: ${[...l].slice(0, 3).map(esc).join(', ')}${l.size > 3 ? ` and ${l.size - 3} more` : ''}`, true)).join('')}</div>`;
+}
 function viewPack(p, k, optional) {
-  const access = optional ? [] : D.M.info[p.key].accessKeys, box = (i, n, name, sub) => `<div class="item need"><b>${n}×</b>${icon(i)}<div>${name}<div class="small dim">${sub}</div></div></div>`, row = (i, sub, n = 1) => box(i, n, esc(D.M.item(i)), sub);
+  const access = optional || D.ctx.without.has(D.M.info[p.key].accessKeys[0]) ? [] : D.M.info[p.key].accessKeys, row = (i, sub, n = 1) => box(i, n, esc(D.M.item(i)), sub);
   const h = (access.length ? row(access[0], 'Map access' + (access.length > 1 ? `, or ${access.length - 1} alternatives` : '')) : '')
     + k.keys.map(x => row(x.id, 'Key for ' + esc([...x.quests].join(', ')) + (x.alt ? `, ${x.alt} alternatives` : ''))).join('')
     + k.bring.map(x => row(x.id, esc([...x.quests].join(', ')) + (x.alt ? `, ${x.alt} alternatives` : ''), x.n)).join('')
@@ -178,7 +184,7 @@ export function mount() {
 }
 
 export const act = {
-  rskip: (d, el, r) => { nextRaid().skip[d.q] = Date.now(); ui.pop = null; r('calc'); }, rback: (d, el, r) => { const n = nextRaid(); if (d.q) delete n.skip[d.q]; else n.skip = {}; r('calc'); },
+  rskip: (d, el, r) => { ui.map = raidKey(); nextRaid().skip[d.q] = Date.now(); ui.pop = null; r('calc'); }, rback: (d, el, r) => { const n = nextRaid(); if (d.q) delete n.skip[d.q]; else n.skip = {}; r('calc'); },
   side: (d, el, r) => { S.map.side = !mpref('side'); r('save'); }, starts: (d, el, r) => { S.map.start = !mpref('start'); r('save'); },
   sstart: (d, el, r) => { ui.map = d.m; S.map.start = true; const g = startsHere(d.m).find(x => (d.i ? x.id === d.i : x.c.id === d.c)); ui.pop = g ? { id: g.id, n: g.n, p: g.p, map: d.m } : null; r('tab', 'raid'); },
   spop: (d, el, r) => { const s = story.list.find(c => c.id === d.c).steps.find(x => x.key === d.s); if (!mpref('story')) { S.map.story = true; save(); } openSpot(s, raidKey()); r(); },
@@ -190,7 +196,9 @@ export const act = {
   monly: (d, el, r) => { const p = planOf(raidKey()), now = mpref('hide').filter(i => ![...p.picks, ...p.rest].some(c => c.q.id === i)); S.map.hide = [...now, ...[...p.picks, ...p.rest].map(c => c.q.id).filter(i => i !== d.q)]; r('save'); },
 };
 export const chg = {
-  rexit: (d, el, r) => { const e = nextRaid().exit; if (el.value) e[d.m] = [el.value, Date.now()]; else delete e[d.m]; r('calc'); },
+  // Die Karte bleibt stehen, auch wenn danach eine andere vorn liegt.
+  take: (d, el, r) => { ui.map = raidKey(); const w = per('without'); if (el.checked) delete w[d.i]; else w[d.i] = 1; r('calc'); },
+  rexit: (d, el, r) => { ui.map = d.m; const e = nextRaid().exit; if (el.value) e[d.m] = [el.value, Date.now()]; else delete e[d.m]; r('calc'); },
   avail: (d, el, r) => { S.available = el.checked; r('calc'); }, mpref: (d, el, r) => { S.map[d.k] = isNaN(el.value) || el.value === '' ? el.value : +el.value; r('save'); }, mprefc: (d, el, r) => { S.map[d.k] = el.checked; r('save'); },
   mhide: (d, el, r) => { S.map.hide = mpref('hide').filter(i => i !== d.q); if (!el.checked) S.map.hide.push(d.q); r('save'); }, mcolor: (d, el, r) => { S.map.colors = { ...mpref('colors'), [d.q]: el.value }; r('save'); },
 };

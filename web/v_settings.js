@@ -101,7 +101,7 @@ export const act = {
   wipe: async (d, e, r) => {
     if (!confirm({ mode: `Delete all entries for ${MODES[mode()]}? A backup is made first.`, prefs: 'Reset display, map options and filters?', all: 'Really delete everything, including archive and team? A backup is made first.' }[d.w])) return;
     try { await backup('reset'); } catch (x) { return toast(x.message); }
-    if (d.w === 'all') return restore({ setup: true }, false); if (d.w === 'prefs') Object.assign(S, { prefs: {}, map: {}, view: {}, presets: [] }); else for (const k of [...C.RUNKEYS, 'next', 'level', 'pins', 'hiddenQ', 'ach', 'since', 'prestige', 'prestigeAt', 'archive', 'journal']) delete S[k][mode()];
+    if (d.w === 'all') return restore({ setup: true }, false); if (d.w === 'prefs') Object.assign(S, { prefs: {}, map: {}, view: {}, presets: [] }); else for (const k of [...C.RUNKEYS, 'next', 'without', 'level', 'pins', 'hiddenQ', 'ach', 'since', 'prestige', 'prestigeAt', 'archive', 'journal']) delete S[k][mode()];
     toast('Reset done'); r('calc');
   },
   player: async (d, e, r) => {

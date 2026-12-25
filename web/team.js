@@ -16,7 +16,7 @@ export function snapshot() {
   if (D.me) { o.me = [D.me.x, D.me.y, D.me.z, D.me.fx, D.me.fz].map(r2); o.at = D.me.t; o.way = D.trail.slice(-40).map(p => [r1(p.x), r1(p.z)]); }
   const f = S.room.focus; if (f) o.f = [f.m, f.id || '', f.n, f.by];
   if (S.room.quests) {
-    o.q = {}; o.p = {}; o.d = D.done;
+    o.q = {}; o.p = {}; o.d = D.done; const no = [...D.ctx.without]; if (no.length) o.w = no.slice(0, 200);
     for (const id in D.values) { o.q[id] = [r2(D.values[id].value), D.st[id].s === 'active' ? 1 : 0]; for (const x of D.M.quests[id].objectives) if (D.prog[x.id]) o.p[x.id] = D.prog[x.id]; }
   }
   return o;
@@ -36,13 +36,13 @@ export function clean(o, now = Date.now()) {
   if (o.q && typeof o.q === 'object') {
     m.q = {}; for (const [k, v] of Object.entries(o.q).slice(0, 600)) if (hex.test(k) && nums(v, 2)) m.q[k] = [n(v[0], 0, 200), v[1] ? 1 : 0];
     for (const [k, v] of Object.entries(o.p || {}).slice(0, 2000)) if (/^\w{1,40}$/.test(k) && Number.isFinite(v) && v > 0) m.prog[k] = v;
-    m.active = Object.keys(m.q).filter(k => m.q[k][1]); if (Number.isFinite(o.d)) m.done = n(o.d, 0, 2000) | 0;
+    m.active = Object.keys(m.q).filter(k => m.q[k][1]); if (Number.isFinite(o.d)) m.done = n(o.d, 0, 2000) | 0; m.without = (Array.isArray(o.w) ? o.w : []).slice(0, 200).filter(x => hex.test(x));
   }
   const f = o.f, uid = /^[0-9a-f]{16}$/;
   if (Array.isArray(f) && ['equal', 'behind', 'player'].includes(f[0]) && (f[0] === 'player' ? uid.test(f[1]) : f[1] === '') && Number.isInteger(f[2]) && f[2] > 0 && f[2] < 1e9 && uid.test(f[3])) m.focus = { m: f[0], id: f[1], n: f[2], by: f[3] };
   return m;
 }
-const planPart = m => JSON.stringify([m.on, m.mode, m.map, m.srv, m.q, m.prog, m.done]);
+const planPart = m => JSON.stringify([m.on, m.mode, m.map, m.srv, m.q, m.prog, m.done, m.without]);
 
 function receive(o) {
   if (!o || o.id === S.room.id || !Number.isFinite(o.s)) return;
