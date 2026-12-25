@@ -38,17 +38,16 @@ const objsOf = c => [...new Set([...c.parts, ...c.mates.flatMap(m => m.parts)].m
 const mine = (c, o) => c.parts.some(x => x.o === o);
 const doers = (c, os) => c.mates.filter(m => m.parts.some(x => os.includes(x.o))).map(m => mateOf(m.id)).filter(Boolean);
 const people = l => l.map(m => `<span class="nowrap">${dot(m)}${esc(m.name)}</span>`).join(' ');
-/** Orte aller Quests dieser Karte: erst die Route, dann ab ihrem Ende die optionale Route ueber die uebrigen Quests. Abschuesse in Gebieten stehen mit Pistole daneben, ohne Nummer. */
+/** Orte aller Quests dieser Karte: erst die Route, dann die optionale Route ueber die uebrigen Quests, zuletzt die Ausgaenge. Abschuesse in Gebieten stehen mit Pistole daneben, ohne Nummer. */
 export function groupsOf(p, key) {
   const out = [], rest = p.rest.filter(c => shown(c.q));
   const put = (q, o, at, pts, kind) => {
-    let g = out.find(x => x.q === q && x.kind === kind && near(x.p, at)); if (!g) out.push(g = { id: q.id + o.id, q, p: at, kind, objs: [], alts: [], areas: [] });
+    const exit = L.isExit(o); let g = out.find(x => x.q === q && x.kind === kind && x.exit === exit && near(x.p, at)); if (!g) out.push(g = { id: q.id + o.id, q, p: at, kind, exit, objs: [], alts: [], areas: [] });
     if (!g.objs.includes(o)) { g.objs.push(o); g.areas.push(...(o.areas[key] || [])); g.alts.push(...pts.filter(x => x !== at)); }
   };
 
-  const way = p.route.order.filter(s => shown(s.stop.q));
-  for (const s of way) put(s.stop.q, s.stop.o, s.p, s.stop.points, 'main');
-  for (const s of L.route(rest.flatMap(c => c.stops), way[way.length - 1]?.p).order) put(s.stop.q, s.stop.o, s.p, s.stop.points, 'rest');
+  const way = p.route.order.filter(s => shown(s.stop.q)), last = way.filter(s => !L.isExit(s.stop.o)).pop(), more = L.route(rest.flatMap(c => c.stops), last?.p).order;
+  for (const exit of [false, true]) for (const [l, kind] of [[way, 'main'], [more, 'rest']]) for (const s of l) if (L.isExit(s.stop.o) === exit) put(s.stop.q, s.stop.o, s.p, s.stop.points, kind);
   const all = [...p.picks.filter(c => shown(c.q)), ...rest];
   for (const c of all) for (const o of objsOf(c)) { const pts = o.points[key] || o.extra[key]; if (!L.isStop(o) && pts?.length) put(c.q, o, pts[0], pts, 'kill'); }
   let n = 0; for (const g of out) { const c = all.find(x => x.q === g.q); g.n = g.kind === 'kill' ? '' : ++n; g.mine = g.objs.some(o => mine(c, o)); g.mates = doers(c, g.objs); if (!g.mine) g.ring = g.mates[0]?.color; }
@@ -90,7 +89,7 @@ export function view() {
     <aside class="side" ${side ? '' : 'hidden'}>
       <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['kappa', 'Kappa']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span><label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label></div>
       <div class="panel"><h2>Route</h2>${sort(p.picks).map(card).join('') || '<p class="dim">No quest progresses here right now.</p>'}</div>
-      ${p.rest.length ? `<div class="panel"><h2>Optional route</h2><p class="small dim">If you have time left. Continues where the route ends.</p>${sort(p.rest).map(card).join('')}</div>` : ''}
+      ${p.rest.length ? `<div class="panel"><h2>Optional route</h2><p class="small dim">If you have time left, before you go to the exit.</p>${sort(p.rest).map(card).join('')}</div>` : ''}
       ${here.length || starts.length ? `<div class="panel"><h2>Story on this map</h2>${here.map(rowHere).join('') || '<p class="small dim">No active story step here.</p>'}${starts.length ? `<p class="acts"><button data-a="starts" class="${mpref('start') ? 'on' : ''}" aria-pressed="${!!mpref('start')}">${mpref('start') ? 'Hide' : 'Show'} startable chapters (${new Set(starts.map(x => x.c)).size})</button></p>${mpref('start') ? starts.map(x => `<div class="obj step startrow"><span></span><span class="t">${esc(x.c.name)}<span class="small dim block">${esc(x.hint)}</span></span><button class="no start" data-a="sstart" data-c="${x.c.id}" data-m="${key}" data-i="${x.id}" title="Show on the map" aria-label="Show on the map">✦</button></div>`).join('') : ''}` : ''}</div>` : ''}
       ${p.passive.length ? `<details class="panel" data-key="passive"><summary>Progresses on any map (${p.passive.length})</summary>${p.passive.map(c => `<article class="quest"><h3>${esc(c.q.name)}</h3>${c.objs.map(o => objRow(o)).join('')}</article>`).join('')}</details>` : ''}
     </aside>

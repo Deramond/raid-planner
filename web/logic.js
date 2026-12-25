@@ -85,6 +85,8 @@ export function buildModel(raw, text, mapsRaw) {
 const AREA_FROM = 25; // Meter
 /** Abschuesse haben ein Gebiet, aber keinen Ort: Sie werden kein Wegpunkt, sondern bekommen eine Pistole. */
 export const isStop = o => o.type !== 'shoot';
+/** Ausgang oder Uebergang benutzen: beendet den Raid und steht deshalb immer am Ende. Einen Ausgang nur zu finden oder zu markieren zaehlt nicht dazu. */
+export const isExit = o => o.type === 'extract';
 /** Ziele ohne Ort in den Daten: benannter Ausgang, Uebergang oder Gebiet des gesuchten Bosses. */
 function extraPoints(o, maps, points, info, mapById, label) {
   const out = {};
@@ -257,13 +259,13 @@ const FIXED = { visit: 0.6, findQuestItem: 1.5, plantItem: 1.2, plantQuestItem: 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const length = (order, from) => order.reduce((m, s, i) => m + (i ? dist(order[i - 1].p, s.p) : from ? dist(from, s.p) : 0), 0);
-function twoOpt(order, from) {
+function twoOpt(order, from, to) {
   let improved = order.length < 60;
   while (improved) {
     improved = false;
     for (let i = 0; i < order.length - 1; i++) for (let j = i + 1; j < order.length; j++) {
-      const a = i ? order[i - 1].p : from, b = order[i].p, c = order[j].p, d = order[j + 1];
-      const delta = (a ? dist(a, c) - dist(a, b) : 0) + (d ? dist(b, d.p) - dist(c, d.p) : 0);
+      const a = i ? order[i - 1].p : from, b = order[i].p, c = order[j].p, d = order[j + 1]?.p || to;
+      const delta = (a ? dist(a, c) - dist(a, b) : 0) + (d ? dist(b, d) - dist(c, d) : 0);
       if (delta < -0.01) { order.splice(i, j - i + 1, ...order.slice(i, j + 1).reverse()); improved = true; }
     }
   }
@@ -294,9 +296,20 @@ export function bearing(me, p) {
   return { meters: Math.hypot(dx, dz), angle: a, dir: names[(Math.round(a / 45) + 8) % 8], up: (p.y ?? me.y) - me.y };
 }
 
-/** Offene Rundreise: naechster Nachbar, danach 2-opt. Bei mehreren moeglichen Orten zaehlt der naechste. Mit from ist der Start fest. */
+/** Offene Rundreise: naechster Nachbar, danach 2-opt. Bei mehreren moeglichen Orten zaehlt der naechste. Mit from ist der Start fest. Ausgaenge kommen zuletzt. */
 export function route(stops, from) {
   if (!stops.length) return { order: [], meters: 0 };
+  const exits = stops.filter(s => s.o && isExit(s.o));
+  if (exits.length) {
+    const rest = stops.filter(s => !exits.includes(s)); let best = null;
+    for (const e of exits) for (const p of e.points) {
+      // Ohne festen Start vom Ausgang aus rueckwaerts planen.
+      const way = !rest.length ? [] : nearestFirst(rest, from || p); if (from) twoOpt(way, from, p); else { twoOpt(way, p); way.reverse(); }
+      const order = [...way, { stop: e, p }, ...nearestFirst(exits.filter(x => x !== e), p)], meters = length(order, from);
+      if (!best || meters < best.meters) best = { order, meters };
+    }
+    return best;
+  }
   if (from) { const order = nearestFirst(stops, from); twoOpt(order, from); return { order, meters: length(order, from) }; }
   let best = null;
   const starts = stops.length <= 12 ? stops : stops.filter((_, i) => i % Math.ceil(stops.length / 12) === 0);

@@ -158,9 +158,11 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     for (const { n, f } of crew) { const [x, y] = at(f.me); n.style.left = x + 'px'; n.style.top = y + 'px'; }
     $('.ftrails').innerHTML = crew.map(({ f }) => `<polyline fill="none" stroke="${f.color}" stroke-width="2" stroke-opacity=".6" points="${f.trail.map(p => at(p).join()).join(' ')}"/>`).join('');
     past.setAttribute('points', trail.map(p => at(p).join()).join(' '));
-    const along = k => nodes.filter(n => n.g?.kind === k).map(n => `${v.x + n.x * v.k},${v.y + n.y * v.k}`), main = [...(me ? [at(me).join()] : []), ...along('main')], opt = along('rest');
-    line.setAttribute('points', main.join(' ')); el.querySelector('.opt').setAttribute('points', opt.length ? [...main.slice(-1), ...opt].join(' ') : '');
-    el.querySelector('.keyline').innerHTML = (main.length ? '<span><i style="border-color:#e58a3c"></i>Route</span>' : '') + (opt.length ? '<span><i style="border-color:#69b4d8;border-top-style:dotted"></i>Optional route</span>' : '') + (groups.some(g => g.kind === 'kill') ? `<span class="kkey">${GUN}Fight in this area</span>` : '');
+    const along = (k, exit) => nodes.filter(n => n.g?.kind === k && (exit === undefined || !!n.g.exit === exit)).map(n => `${v.x + n.x * v.k},${v.y + n.y * v.k}`), start = me ? [at(me).join()] : [], main = [...start, ...along('main')], opt = along('rest', false), out = [...along('main', true), ...along('rest', true)];
+    // Die optionale Route zweigt vor dem Ausgang ab und fuehrt am Ende dorthin.
+    const side = opt.length ? [...[...start, ...along('main', false)].slice(-1), ...opt, ...out.slice(0, 1)] : along('rest', true).length ? [...main.slice(-1), ...along('rest', true).slice(0, 1)] : [];
+    line.setAttribute('points', main.join(' ')); el.querySelector('.opt').setAttribute('points', side.join(' '));
+    el.querySelector('.keyline').innerHTML = (main.length ? '<span><i style="border-color:#e58a3c"></i>Route</span>' : '') + (side.length ? '<span><i style="border-color:#69b4d8;border-top-style:dotted"></i>Optional route</span>' : '') + (groups.some(g => g.kind === 'kill') ? `<span class="kkey">${GUN}Fight in this area</span>` : '');
     zones.innerHTML = seen().flatMap(g => g.areas.map(a => `<polygon class="area" points="${a.map(p => at(p).join()).join(' ')}" style="--c:${g.color || { rest: '#69b4d8', kill: '#ee7a66' }[g.kind] || '#f0a24a'}"/>`)).join('') + (on('hazards') ? info.hazards.filter(h => h.outline?.length).map(h => `<polygon points="${h.outline.map(p => at(p).join()).join(' ')}" fill="#e0705f" fill-opacity="${prefs.zone}" stroke="#e0705f" stroke-opacity=".6" ${h.hazardType === 'sniper' ? 'stroke-dasharray="4 3"' : ''}/>`).join('') : '');
     placePop();
   };
