@@ -7,6 +7,16 @@ const ITEM_TYPES = new Set(['giveItem', 'findItem', 'sellItem']);
 const HARD_TYPES = new Set(['traderLevel', 'traderStanding', 'skill', 'globalVariable', 'taskStatus', 'buildWeapon', 'sellItem']);
 const ANYWHERE_FROM = 6; // ab so vielen Karten gilt ein Ziel als "ueberall machbar"
 
+/** Fehler in den Quest-Daten, mit dem Wiki abgeglichen. maps: richtige Karten, keysOf: gleiche Schluessel wie dieses Ziel. */
+const FIX = {
+  '5b478f6886f774464201225a': { maps: ['factory'] }, // Vitamins: Behaelter liegt nur noch auf Factory
+  '675c1cf4a757ddd00404f0a6': { maps: ['customs'] }, // Work Smarter
+  '61a61c085d06a344766f3a29': { maps: ['lighthouse', 'ground-zero', 'reserve', 'shoreline', 'streets-of-tarkov'] }, // Counteraction: Reserve fehlt
+  '5979ef7986f77431307dc514': { keysOf: '5979ef4586f77431307dc513' }, // Golden Swag: beide Ziele in Zimmer 303
+};
+const KEY_NEAR = 100; // Meter; ein Schloss weiter weg gehoert nicht zu diesem Ziel
+const keySets = l => (l || []).map(a => [a].flat().map(k => k?.id || k).filter(k => typeof k === 'string')).filter(a => a.length);
+
 export function buildModel(raw, text, mapsRaw) {
   const mapById = {}, info = {};
   for (const m of Object.values(mapsRaw.maps)) {
@@ -25,6 +35,9 @@ export function buildModel(raw, text, mapsRaw) {
       };
     }
   }
+  // Welcher Schluessel auf welcher Karte welche Tuer oeffnet.
+  const doors = {}; for (const k in info) for (const l of info[k].locks) if (l.key) ((doors[l.key] ||= {})[k] ||= []).push(l.position);
+  const fits = (id, k, pts) => !doors[id] || !!doors[id][k] && (!pts?.length || doors[id][k].some(d => !d || pts.some(p => Math.hypot(p.x - d.x, p.z - d.z) < KEY_NEAR)));
   const quests = {};
   for (const t of Object.values(raw.tasks)) {
     const q = {
@@ -39,20 +52,24 @@ export function buildModel(raw, text, mapsRaw) {
       failOn: (t.failConditions || []).filter(f => f.type === 'taskStatus').map(f => ({ id: f.task, status: f.status || ['complete'] })),
       keys: {}, objectives: [], start: t.startRewards || {}, finish: t.finishRewards || {},
     };
-    for (const k of t.neededKeys || []) {
-      const mk = mapById[k.map]; if (!mk) continue;
-      (q.keys[mk.key] ||= []).push(k.keys);
-    }
+    // neededKeys wirft alle Schluessel einer Quest zusammen; genau sind nur die der einzelnen Ziele. Der Rest dient als Ersatz.
+    const own = new Set((t.objectives || []).flatMap(o => keySets(o.requiredKeys).flat())), rest = (t.neededKeys || []).filter(k => !k.keys.some(i => own.has(i)));
     for (const o of t.objectives || []) {
       const ids = new Set(o.maps || []);
       if (!ids.size) for (const z of o.zones || []) ids.add(z.map);
-      const refs = [...ids].map(i => mapById[i]).filter(Boolean);
+      const fix = FIX[o.id] || {}, refs = fix.maps ? fix.maps.map(key => ({ key, night: false })) : [...ids].map(i => mapById[i]).filter(Boolean);
       const maps = [...new Set(refs.map(r => r.key))];
       const points = {};
       const add = (mid, p) => { const r = mapById[mid]; if (r && p) (points[r.key] ||= []).push({ x: p.x, y: p.y, z: p.z }); };
       for (const z of o.zones || []) add(z.map, z.position);
       for (const l of o.possibleLocations || []) for (const p of l.positions || []) add(l.map, p);
-      for (const k in points) points[k] = dedupe(points[k]);
+      for (const k in points) if (fix.maps && !maps.includes(k)) delete points[k]; else points[k] = dedupe(points[k]);
+      // Je Karte: aus jeder Gruppe wird ein Schluessel gebraucht, [[A oder B], [C]].
+      const need = {}, sets = keySets((fix.keysOf ? t.objectives.find(x => x.id === fix.keysOf) || o : o).requiredKeys);
+      for (const k of maps) {
+        const l = [...sets, ...(RAID_TYPES.has(o.type) ? rest.filter(r => mapById[r.map]?.key === k).map(r => r.keys) : [])].map(a => a.filter(i => fits(i, k, points[k]))).filter(a => a.length); if (!l.length) continue;
+        need[k] = l; if (!o.optional) for (const a of l) if (!(q.keys[k] ||= []).some(b => b.join() === a.join())) q.keys[k].push(a);
+      }
       // Grosse Flaechen (z. B. "schalte Gegner in diesem Lager aus") als Umriss behalten.
       const areas = {};
       for (const z of o.zones || []) {
@@ -65,7 +82,7 @@ export function buildModel(raw, text, mapsRaw) {
         id: o.id, type: o.type, text: text(o.id, o.type), count: o.count > 0 ? o.count : 1, optional: !!o.optional,
         raid: RAID_TYPES.has(o.type), item: ITEM_TYPES.has(o.type), hard: HARD_TYPES.has(o.type),
         areas, extra: maps.length < ANYWHERE_FROM ? extraPoints(o, maps, points, info, mapById, text(o.id, '')) : {}, task: o.task || null, status: o.status || [], trader: o.trader || null, level: o.level || 0,
-        keys: (o.requiredKeys || []).flat().map(k => k?.id || k).filter(k => typeof k === 'string'),
+        need,
         maps, anywhere: RAID_TYPES.has(o.type) && (!maps.length || maps.length >= ANYWHERE_FROM),
         night: refs.length > 0 && refs.every(r => r.night), points, bring: bring.filter(Boolean),
         items: o.items || [], fir: !!o.foundInRaid, targets: o.targetNames || [], weapons: o.usingWeapon || [],
@@ -338,10 +355,10 @@ export function route(stops, from) {
   return best;
 }
 
-/** Gegenstand, den der Spieler nicht mitnimmt und ohne den dieses Ziel hier nicht geht, sonst null. Schluessel ohne Zuordnung zu einem Ziel sperren die ganze Quest. */
-function lacks(q, o, key, info, without) {
+/** Gegenstand, den der Spieler nicht mitnimmt und ohne den dieses Ziel hier nicht geht, sonst null. */
+function lacks(o, key, info, without) {
   if (!without?.size) return null; if (without.has(info.accessKeys[0])) return info.accessKeys[0];
-  for (const alt of q.keys?.[key] || []) if (without.has(alt[0])) { const uses = x => x.keys?.some(k => alt.includes(k)); if (uses(o) || !q.objectives.some(x => x.maps.includes(key) && uses(x))) return alt[0]; }
+  for (const alt of o.need?.[key] || []) if (without.has(alt[0])) return alt[0];
   for (const i of [o.bring?.[0], ...gearOf(o).map(g => g.list[0])]) if (i && without.has(i)) return i;
   return null;
 }
@@ -353,7 +370,7 @@ function candidate(q, value, prog, key, info, mode, budget, who, exit, without) 
   let share = 0, prob = 1; const fix = {}, kills = [], stops = [], parts = [], other = [], lack = [];
   for (const o of here) {
     let frac = 1, pts = o.points[key] || o.extra?.[key];
-    const item = lacks(q, o, key, info, without); if (item) { lack.push({ o, item }); continue; }
+    const item = lacks(o, key, info, without); if (item) { lack.push({ o, item }); continue; }
     // Je Raid geht nur ein Ausgang: Ziele an einem anderen bleiben offen.
     if (exit && isExit(o) && pts?.length) { pts = pts.filter(p => atExit(p, exit)); if (!pts.length) { other.push(o); continue; } }
     if (o.type === 'shoot') {
@@ -381,7 +398,7 @@ export function teamWeights(focus, players) {
 function exitsFor(ctx, key) {
   const out = [], info = ctx.model.info[key], add = (id, prog, who, without) => {
     const q = ctx.model.quests[id]; if (!q) return;
-    for (const o of q.objectives) if (isExit(o) && o.raid && !o.optional && !o.anywhere && o.maps.includes(key) && left(o, prog) > 0 && !lacks(q, o, key, info, without)) for (const p of o.points[key] || o.extra?.[key] || []) {
+    for (const o of q.objectives) if (isExit(o) && o.raid && !o.optional && !o.anywhere && o.maps.includes(key) && left(o, prog) > 0 && !lacks(o, key, info, without)) for (const p of o.points[key] || o.extra?.[key] || []) {
       let e = out.find(x => atExit(p, x.id)); if (!e) out.push(e = { id: exitId(p), p, quests: [], mates: [] }); const l = who ? e.mates : e.quests; if (!l.includes(q)) l.push(q);
     }
   };
@@ -505,8 +522,8 @@ export function packList(plan, prog, without) {
         e.n += left(o, prog); e.quests.add(c.q.name); bring.set(id, e);
       }
       for (const g of gearOf(o)) { const k = g.list.join(), e = gear.get(k) || { ...g, id: g.list[0], uses: [] }; e.uses.push({ q: c.q, o }); gear.set(k, e); }
+      for (const alt of o.need?.[plan.key] || []) if (!without?.has(alt[0])) { const e = keys.get(alt[0]) || { id: alt[0], or: alt.slice(1), quests: new Set() }; e.quests.add(c.q.name); keys.set(alt[0], e); }
     }
-    for (const alt of c.q.keys[plan.key] || []) if (!without?.has(alt[0])) { const e = keys.get(alt[0]) || { id: alt[0], alt: alt.length - 1, quests: new Set() }; e.quests.add(c.q.name); keys.set(alt[0], e); }
   }
   return { bring: [...bring.values()], keys: [...keys.values()], gear: [...gear.values()] };
 }
@@ -516,7 +533,7 @@ export function mateNeeds(model, m, key, planned = new Set()) {
   const no = new Set(m.without), picks = [];
   for (const id in m.q) {
     const q = model.quests[id]; if (!q || !(m.q[id][1] || planned.has(id))) continue;
-    const parts = q.objectives.filter(o => o.raid && !o.optional && left(o, m.prog) > 0 && (o.anywhere || o.maps.includes(key)) && !lacks(q, o, key, model.info[key], no)).map(o => ({ o }));
+    const parts = q.objectives.filter(o => o.raid && !o.optional && left(o, m.prog) > 0 && (o.anywhere || o.maps.includes(key)) && !lacks(o, key, model.info[key], no)).map(o => ({ o }));
     if (parts.length) picks.push({ q, parts });
   }
   return packList({ key, picks }, m.prog, no);

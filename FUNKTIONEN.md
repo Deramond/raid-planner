@@ -41,6 +41,8 @@ Items der Mitspieler sind einblendbar (Waffen, Ausrüstung, Schlüssel, Quest-It
 
 Pflichtausrüstung wird vollständig angezeigt: jedes Kleidungsstück, jede Waffe und jeder vorgeschriebene Aufsatz einzeln.
 
+Schlüssel sind je Ziel zugeordnet (alle nötig oder einer reicht) und werden gegen die Schlösser der Karte geprüft. Bekannte Fehler in den Quest-Daten korrigiert die Tabelle `FIX` in `web/logic.js`.
+
 ## Anders gelöst
 
 - **Team:** ohne Anmeldung, nur mit Einladungscode. Verschlüsselt (AES-GCM, Schlüssel aus dem Code) über die öffentlichen MQTT-Vermittler EMQX und HiveMQ; ein eigener Vermittler ist möglich. Austausch über Dateien geht weiterhin.
