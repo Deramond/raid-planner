@@ -33,6 +33,8 @@ Stand: 25.12.2026. Grundlage waren die Seiten, Menüs und Einstellungen von Tark
 
 Zusätzlich, ohne Gegenstück bei TarkovTracker: Kartenempfehlung mit Punktzahl, Route und Packliste, Vorschau auf die nächsten sechs Raids, Raid-Uhr nach deinen Screenshots.
 
+Nur für einen Raid: Quests auslassen ("Not this raid") und den Ausgang wählen, wenn Quests verschiedene verlangen. Beides endet mit dem nächsten Raid.
+
 ## Anders gelöst
 
 - **Team:** ohne Anmeldung, nur mit Einladungscode. Verschlüsselt (AES-GCM, Schlüssel aus dem Code) über die öffentlichen MQTT-Vermittler EMQX und HiveMQ; ein eigener Vermittler ist möglich. Austausch über Dateien geht weiterhin.

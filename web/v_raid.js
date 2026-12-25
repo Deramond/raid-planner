@@ -1,6 +1,6 @@
 // Ansicht "Naechster Raid": Rangliste, Karte mit nummerierten Orten, Route, Packliste, Live-Position.
 import * as L from './logic.js';
-import { S, D, ui, per, mode, mpref, shots, save, story, squad, mateOf, teamList, elsewhere, MAPPREFS } from './core.js';
+import { S, D, ui, per, mode, mpref, shots, save, story, squad, mateOf, teamList, elsewhere, nextRaid, MAPPREFS } from './core.js';
 import { MAPS } from './maps.js';
 import { mountMap, pinColor, PALETTES, typeName } from './mapview.js';
 import { chapterPhase, activeSteps, gameClock } from './progress.js';
@@ -57,6 +57,24 @@ export function groupsOf(p, key) {
 /** Nummer je Ziel; negativ = nicht auf der Route, 'gun' = Gebiet, 'map' = ueberall auf der Karte. */
 const numbers = gs => { const n = {}; for (const g of gs) for (const o of g.objs) n[o.id] ??= g.kind === 'kill' ? 'gun' : g.kind === 'rest' ? -g.n : g.n; return n; };
 
+/* ---------- Nur dieser Raid ---------- */
+const skipBtn = q => (D.values[q.id] ? `<button class="mini" data-a="rskip" data-q="${q.id}" title="Leave this quest out until your next raid is over">Not this raid</button>` : '');
+function exitName(key, p) {
+  const i = D.M.info[key], d = x => (x.position ? Math.hypot(x.position.x - p.x, x.position.z - p.z) : 1e9), all = [...i.extracts.map(e => [d(e), () => D.M.exitName(e.name)]), ...i.transits.map(t => [d(t), () => D.M.mapText(t.description)])].sort((a, b) => a[0] - b[0]);
+  return all[0]?.[0] < 6 ? all[0][1]() : 'Exit';
+}
+/** Auswahl des Ausgangs, sobald Quests verschiedene verlangen. */
+function exitBox(p) {
+  if (p.exits.length < 2) return '';
+  const line = e => [...e.quests.map(q => esc(q.name)), ...e.mates.filter(q => !e.quests.includes(q)).map(q => `${esc(q.name)} (teammate)`)].join(', ');
+  const row = (v, on, name, sub) => `<label class="row"><input type="radio" name="rexit" data-a="rexit" data-m="${p.key}" value="${v}" ${on ? 'checked' : ''}><span>${name}<span class="small dim block">${sub}</span></span></label>`;
+  return `<div class="panel" id="exits"><h2>Exit</h2><p class="small dim">Your quests need different exits, but you can only take one per raid. The choice applies until your next raid is over.</p>${row('', !p.chosen, 'Automatic', `Most progress: ${esc(exitName(p.key, p.exit.p))}`)}${p.exits.map(e => row(e.id, p.chosen && e === p.exit, esc(exitName(p.key, e.p)), line(e))).join('')}</div>`;
+}
+function skipBox() {
+  const l = Object.keys(nextRaid().skip).map(id => D.M.quests[id]).filter(Boolean); if (!l.length) return '';
+  return `<div class="panel" id="skipped"><h2>Not this raid (${l.length})</h2><p class="small dim">Back automatically when your next raid is over.</p>${l.map(q => `<div class="lrow"><span>${esc(q.name)}</span><button class="mini" data-a="rback" data-q="${q.id}">Bring back</button></div>`).join('')}${l.length > 1 ? '<p class="acts"><button data-a="rback">Bring all back</button></p>' : ''}</div>`;
+}
+
 /** Wer ist gerade wo? Nur im Team sichtbar. */
 export function whereIs(m) {
   if (!m.on) return `offline, last seen ${agoTag(m.seen)}`; if (m.mode !== mode()) return 'plays another game mode'; if (!m.map) return 'not in a raid';
@@ -75,8 +93,8 @@ export function view() {
   const rowHere = x => storyRow(x, '', x.s.spots.some(p => p.map === key) ? `<button class="no story" data-a="spop" data-c="${x.c.id}" data-s="${esc(x.s.key)}" title="Show on the map" aria-label="Show on the map">✦</button>` : '<span class="no none" title="No exact location known">–</span>');
   const first = c => Math.min(999, ...objsOf(c).map(o => Math.abs(nums[o.id]) || 999)), sort = l => l.slice().sort((a, b) => first(a) - first(b));
   const mateCard = c => `<article class="quest" id="rq-${c.q.id}"><h3>${esc(c.q.name)}</h3><p class="small dim">Quest of ${people(doers(c, objsOf(c)))}</p>${objsOf(c).map(o => mateRow(o, nr(o), mateOf(c.mates.find(m => m.parts.some(x => x.o === o))?.id)?.prog)).join('')}${questInfo(c.q)}</article>`;
-  const card = c => { if (!c.mine) return mateCard(c); const s = D.st[c.q.id].s, w = doers(c, objsOf(c)), v = D.values[c.q.id]; return `<article class="quest" id="rq-${c.q.id}"><div class="qhead"><h3>${esc(c.q.name)}</h3><span class="nowrap">${s === 'active' ? `<button class="mini" data-a="set" data-q="${c.q.id}" data-s="done" title="Mark the whole quest as completed">✓ Quest</button>` : ''}${star(c.q)}</span></div>
-    <p class="small dim">${esc(traderName(c.q.trader))}${v?.unlocks ? ` · leads to ${many(v.unlocks, 'quest', 'quests')}` : ''}${s === 'available' ? ' <span class="tag warn">accept first</span>' : ''}${c.finishes ? ` <span class="tag ok">${c.needsItems ? 'raid part completable' : 'completable'}</span>` : ''}${shown(c.q) ? '' : ' <span class="tag">hidden on the map</span>'}${w.length ? ` · with ${people(w)}` : ''}</p>${c.parts.map(x => objRow(x.o, nr(x.o))).join('')}${objsOf(c).filter(o => !mine(c, o)).map(o => mateRow(o, nr(o), w[0]?.prog)).join('')}${c.any.map(o => objRow(o, 'map')).join('')}${questInfo(c.q)}</article>`; };
+  const card = c => { if (!c.mine) return mateCard(c); const s = D.st[c.q.id].s, w = doers(c, objsOf(c)), v = D.values[c.q.id]; return `<article class="quest" id="rq-${c.q.id}"><div class="qhead"><h3>${esc(c.q.name)}</h3><span class="nowrap">${s === 'active' ? `<button class="mini" data-a="set" data-q="${c.q.id}" data-s="done" title="Mark the whole quest as completed">✓ Quest</button>` : ''}${skipBtn(c.q)}${star(c.q)}</span></div>
+    <p class="small dim">${esc(traderName(c.q.trader))}${v?.unlocks ? ` · leads to ${many(v.unlocks, 'quest', 'quests')}` : ''}${s === 'available' ? ' <span class="tag warn">accept first</span>' : ''}${c.finishes ? ` <span class="tag ok">${c.needsItems ? 'raid part completable' : 'completable'}</span>` : ''}${shown(c.q) ? '' : ' <span class="tag">hidden on the map</span>'}${w.length ? ` · with ${people(w)}` : ''}</p>${c.parts.map(x => objRow(x.o, nr(x.o))).join('')}${objsOf(c).filter(o => !mine(c, o)).map(o => mateRow(o, nr(o), w[0]?.prog)).join('')}${c.any.map(o => objRow(o, 'map')).join('')}${c.other.map(o => `<p class="small dim">Needs another exit: ${esc(o.text)}</p>`).join('')}${questInfo(c.q)}</article>`; };
   const theirs = p.picks.filter(c => !c.mine).length;
   return `${teamBar(key)}${anyActive ? '' : '<div class="panel note">No active quest known yet. Under “Quests”, mark what you have accepted. After that the logs take over.</div>'}
   <nav class="maps" aria-label="Map ranking">${D.rank.map(r => `<button class="${r.key === key ? 'on' : ''} ${r.score ? '' : 'zero'}" data-a="map" data-m="${r.key}" aria-pressed="${r.key === key}" title="${esc(MAPS[r.key].name)}: ${r.picks.length ? `${many(r.picks.length, 'quest', 'quests')}, ${r.finishes.length} completable` : 'nothing to do'}"><span class="mn">${esc(short(r.key))}</span><span class="ms">${r.score ? Math.round(100 * r.score / max) : '–'}</span><i style="width:${100 * r.score / max}%"></i></button>`).join('')}</nav>
@@ -90,8 +108,9 @@ export function view() {
       <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['kappa', 'Kappa']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span><label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label></div>
       <div class="panel"><h2>Route</h2>${sort(p.picks).map(card).join('') || '<p class="dim">No quest progresses here right now.</p>'}</div>
       ${p.rest.length ? `<div class="panel"><h2>Optional route</h2><p class="small dim">If you have time left, before you go to the exit.</p>${sort(p.rest).map(card).join('')}</div>` : ''}
+      ${exitBox(p)}${skipBox()}
       ${here.length || starts.length ? `<div class="panel"><h2>Story on this map</h2>${here.map(rowHere).join('') || '<p class="small dim">No active story step here.</p>'}${starts.length ? `<p class="acts"><button data-a="starts" class="${mpref('start') ? 'on' : ''}" aria-pressed="${!!mpref('start')}">${mpref('start') ? 'Hide' : 'Show'} startable chapters (${new Set(starts.map(x => x.c)).size})</button></p>${mpref('start') ? starts.map(x => `<div class="obj step startrow"><span></span><span class="t">${esc(x.c.name)}<span class="small dim block">${esc(x.hint)}</span></span><button class="no start" data-a="sstart" data-c="${x.c.id}" data-m="${key}" data-i="${x.id}" title="Show on the map" aria-label="Show on the map">✦</button></div>`).join('') : ''}` : ''}</div>` : ''}
-      ${p.passive.length ? `<details class="panel" data-key="passive"><summary>Progresses on any map (${p.passive.length})</summary>${p.passive.map(c => `<article class="quest"><h3>${esc(c.q.name)}</h3>${c.objs.map(o => objRow(o)).join('')}</article>`).join('')}</details>` : ''}
+      ${p.passive.length ? `<details class="panel" data-key="passive"><summary>Progresses on any map (${p.passive.length})</summary>${p.passive.map(c => `<article class="quest"><div class="qhead"><h3>${esc(c.q.name)}</h3><span class="nowrap">${skipBtn(c.q)}</span></div>${c.objs.map(o => objRow(o)).join('')}</article>`).join('')}</details>` : ''}
     </aside>
   </div>
   <div class="panel" style="margin-top:12px"><h2>The next raids${D.crew.length ? ' as a team' : ''}</h2>${D.series.length ? `<ol class="series">${D.series.map(x => `<li><h3>${esc(MAPS[x.plan.key].name)}</h3><p class="small dim">${many(x.plan.picks.length, 'quest', 'quests')}, ≈ ${Math.round(x.plan.minutes)} min</p>${x.done.length ? `<p class="small">Done: ${x.done.map(q => esc(q.name)).join(', ')}</p>` : `<p class="small">Progress: ${x.plan.picks.slice(0, 3).map(c => esc(c.q.name)).join(', ')}</p>`}${x.unlocked.length ? `<p class="small mark-ok">Unlocks: ${x.unlocked.slice(0, 4).map(q => esc(q.name)).join(', ')}${x.unlocked.length > 4 ? ` and ${x.unlocked.length - 4} more` : ''}</p>` : ''}</li>`).join('')}</ol><p class="small dim" style="margin-top:8px">Assumes the raids succeed and you hand in required items. The order adapts after every raid.</p>` : '<p class="dim">No raid objectives to plan.</p>'}</div>`;
@@ -111,7 +130,7 @@ function popHtml({ q: id, n, id: gid }) {
   return `<div class="qhead"><span class="inline-h">${avatar(q.trader)}</span><div class="ptitle"><h3>${esc(q.name)}</h3><p class="small dim">${n ? n + ' · ' : ''}${esc(traderName(q.trader))}${own ? ` · ${STATUS[D.st[id].s] || ''}` : ''}${q.xp ? ` · ${num(q.xp)} XP` : ''}</p>${g?.mates.length ? `<p class="small">${own ? 'With' : 'Quest of'} ${people(g.mates)}</p>` : ''}</div><button class="x" data-close aria-label="Close preview">×</button></div>
     ${at.map(o => (own ? objRow(o) : mateRow(o, undefined, g.mates[0]?.prog))).join('')}${more.length ? `<p class="small dim psub">Other objectives</p>${more.map(o => objRow(o)).join('')}` : ''}
     ${keys.length ? `<p class="small psub"><span class="dim">Key:</span> ${keys.map(a => a.map(i => esc(D.M.item(i))).join(' or ')).join(', ')}</p>` : ''}
-    <div class="acts"><button class="go" data-a="jump" data-q="${id}">Show in list</button>${ext(q.wiki, 'Wiki ↗').replace('class="small"', 'class="btn"')}${D.st[id].s === 'active' ? `<button data-a="set" data-q="${id}" data-s="done">✓ Quest completed</button>` : ''}</div>`;
+    <div class="acts"><button class="go" data-a="jump" data-q="${id}">Show in list</button>${ext(q.wiki, 'Wiki ↗').replace('class="small"', 'class="btn"')}${D.st[id].s === 'active' ? `<button data-a="set" data-q="${id}" data-s="done">✓ Quest completed</button>` : ''}${own && D.values[id] ? `<button data-a="rskip" data-q="${id}">Not this raid</button>` : ''}</div>`;
 }
 
 /** Quests auf der Karte: einzeln ausblenden, nur eine zeigen, Farbe waehlen. */
@@ -159,6 +178,7 @@ export function mount() {
 }
 
 export const act = {
+  rskip: (d, el, r) => { nextRaid().skip[d.q] = Date.now(); ui.pop = null; r('calc'); }, rback: (d, el, r) => { const n = nextRaid(); if (d.q) delete n.skip[d.q]; else n.skip = {}; r('calc'); },
   side: (d, el, r) => { S.map.side = !mpref('side'); r('save'); }, starts: (d, el, r) => { S.map.start = !mpref('start'); r('save'); },
   sstart: (d, el, r) => { ui.map = d.m; S.map.start = true; const g = startsHere(d.m).find(x => (d.i ? x.id === d.i : x.c.id === d.c)); ui.pop = g ? { id: g.id, n: g.n, p: g.p, map: d.m } : null; r('tab', 'raid'); },
   spop: (d, el, r) => { const s = story.list.find(c => c.id === d.c).steps.find(x => x.key === d.s); if (!mpref('story')) { S.map.story = true; save(); } openSpot(s, raidKey()); r(); },
@@ -170,6 +190,7 @@ export const act = {
   monly: (d, el, r) => { const p = planOf(raidKey()), now = mpref('hide').filter(i => ![...p.picks, ...p.rest].some(c => c.q.id === i)); S.map.hide = [...now, ...[...p.picks, ...p.rest].map(c => c.q.id).filter(i => i !== d.q)]; r('save'); },
 };
 export const chg = {
+  rexit: (d, el, r) => { const e = nextRaid().exit; if (el.value) e[d.m] = [el.value, Date.now()]; else delete e[d.m]; r('calc'); },
   avail: (d, el, r) => { S.available = el.checked; r('calc'); }, mpref: (d, el, r) => { S.map[d.k] = isNaN(el.value) || el.value === '' ? el.value : +el.value; r('save'); }, mprefc: (d, el, r) => { S.map[d.k] = el.checked; r('save'); },
   mhide: (d, el, r) => { S.map.hide = mpref('hide').filter(i => i !== d.q); if (!el.checked) S.map.hide.push(d.q); r('save'); }, mcolor: (d, el, r) => { S.map.colors = { ...mpref('colors'), [d.q]: el.value }; r('save'); },
 };

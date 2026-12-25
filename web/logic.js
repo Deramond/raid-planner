@@ -87,6 +87,7 @@ const AREA_FROM = 25; // Meter
 export const isStop = o => o.type !== 'shoot';
 /** Ausgang oder Uebergang benutzen: beendet den Raid und steht deshalb immer am Ende. Einen Ausgang nur zu finden oder zu markieren zaehlt nicht dazu. */
 export const isExit = o => o.type === 'extract';
+const exitId = p => `${Math.round(p.x)},${Math.round(p.z)}`, atExit = (p, id) => { const [x, z] = id.split(',').map(Number); return Math.hypot(p.x - x, p.z - z) < 5; };
 /** Ziele ohne Ort in den Daten: benannter Ausgang, Uebergang oder Gebiet des gesuchten Bosses. */
 function extraPoints(o, maps, points, info, mapById, label) {
   const out = {};
@@ -323,25 +324,27 @@ export function route(stops, from) {
 }
 
 /** Was eine Quest einem Spieler auf dieser Karte bringt; who ist leer fuer einen selbst. Ohne offene Ziele null. */
-function candidate(q, value, prog, key, info, mode, budget, who) {
+function candidate(q, value, prog, key, info, mode, budget, who, exit) {
   const open = q.objectives.filter(o => o.raid && !o.optional && left(o, prog) > 0); if (!open.length) return null;
   const here = open.filter(o => !o.anywhere && o.maps.includes(key)), any = open.filter(o => o.anywhere);
   if (!here.length) return { q, here, any };
-  let share = 0, prob = 1; const fix = {}, kills = [], stops = [], parts = [];
+  let share = 0, prob = 1; const fix = {}, kills = [], stops = [], parts = [], other = [];
   for (const o of here) {
-    let frac = 1;
+    let frac = 1, pts = o.points[key] || o.extra?.[key];
+    // Je Raid geht nur ein Ausgang: Ziele an einem anderen bleiben offen.
+    if (exit && isExit(o) && pts?.length) { pts = pts.filter(p => atExit(p, exit)); if (!pts.length) { other.push(o); continue; } }
     if (o.type === 'shoot') {
       const c = killCost(o, info, mode), n = left(o, prog), can = Math.min(n, Math.max(1, Math.floor(budget * 0.6 / c.min)));
       frac = can / n * c.chance; kills.push({ who, cls: o.targets.join() || 'any', min: can * c.min });
       if (o.areas[key] || o.points[key] || o.extra?.[key]) fix[o.id] = 1.5; // Umweg in das Gebiet
     } else if (o.type === 'extract' && left(o, prog) > 1) frac = 1 / left(o, prog);
     else fix[o.id] = FIXED[o.type] || 1;
-    const pts = o.points[key] || o.extra?.[key]; if (isStop(o) && pts?.length) stops.push({ o, q, points: pts }); // extra: Ausgaenge
+    if (isStop(o) && pts?.length) stops.push({ o, q, points: pts }); // extra: Ausgaenge
     share += frac / (1 + 0.15 * (o.maps.length - 1)); prob *= frac; parts.push({ o, frac });
   }
-  const finishes = here.length === open.length, items = q.objectives.some(o => (o.item || o.hard) && !o.optional && left(o, prog) > 0);
+  const finishes = here.length === open.length && !other.length, items = q.objectives.some(o => (o.item || o.hard) && !o.optional && left(o, prog) > 0);
   const gain = value * (0.5 * share / open.length + (finishes ? 0.5 * prob * (items ? 0.5 : 1) : 0));
-  return { q, here, gain, fix, kills, stops, parts, any, finishes: finishes && prob === 1, needsItems: items, mine: true, mates: [] };
+  return { q, here, gain, fix, kills, stops, parts, other, any, finishes: finishes && prob === 1, needsItems: items, mine: true, mates: [] };
 }
 
 /** Gewicht je Spieler fuer die gemeinsame Planung. focus: { m: 'equal' | 'behind' | 'player', id }, players: [{ id, done }].
@@ -351,9 +354,28 @@ export function teamWeights(focus, players) {
   return Object.fromEntries(players.map(p => [p.id, focus?.m === 'player' ? (p.id === focus.id ? 4 : 1) : focus?.m === 'behind' && Number.isFinite(p.done) ? Math.round(100 * (1 + Math.min(2, (top - p.done) / 20))) / 100 : 1]));
 }
 
-/** Bester Raid auf einer Karte: waehlt Quests, solange sie pro Minute mehr bringen, als sie kosten.
- *  ctx.mates: Mitspieler { id, q: { questId: [Wert, angenommen] }, prog, w }. Gemeinsame Ziele kosten nur einmal Weg. ctx.weight und w: Gewicht des Spielers. */
+/** Alle Ausgaenge, die offene Quests auf dieser Karte verlangen: { id, p, quests, mates }. */
+function exitsFor(ctx, key) {
+  const out = [], add = (id, prog, who) => {
+    const q = ctx.model.quests[id]; if (!q) return;
+    for (const o of q.objectives) if (isExit(o) && o.raid && !o.optional && !o.anywhere && o.maps.includes(key) && left(o, prog) > 0) for (const p of o.points[key] || o.extra?.[key] || []) {
+      let e = out.find(x => atExit(p, x.id)); if (!e) out.push(e = { id: exitId(p), p, quests: [], mates: [] }); const l = who ? e.mates : e.quests; if (!l.includes(q)) l.push(q);
+    }
+  };
+  for (const id in ctx.values) if (!ctx.live || ctx.st[id].s === 'active') add(id, ctx.prog);
+  for (const m of ctx.mates || []) for (const id in m.q) if (!ctx.live || m.q[id][1]) add(id, m.prog, m.id);
+  return out.sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+/** Bester Raid auf einer Karte. Verlangen die Quests verschiedene Ausgaenge, zaehlt nur einer: der gewaehlte (ctx.exit[Karte]) oder der lohnendste. */
 export function planRaid(ctx, key) {
+  if (!ctx.model.info[key]) return null;
+  const exits = exitsFor(ctx, key), want = exits.find(e => atExit(e.p, ctx.exit?.[key] || 'x,x')); let best = null;
+  for (const e of want ? [want] : exits.length ? exits : [null]) { const p = planWith(ctx, key, e?.id); if (!best || p.score > best.score) { best = p; best.exit = e; } }
+  best.exits = exits; best.chosen = !!want; return best;
+}
+/** Raid mit festem Ausgang: waehlt Quests, solange sie pro Minute mehr bringen, als sie kosten.
+ *  ctx.mates: Mitspieler { id, q: { questId: [Wert, angenommen] }, prog, w }. Gemeinsame Ziele kosten nur einmal Weg. ctx.weight und w: Gewicht des Spielers. */
+function planWith(ctx, key, exit) {
   const { model, st, prog, values, mode } = ctx, own = ctx.weight ?? 1;
   const info = model.info[key]; if (!info) return null;
   const overhead = (ctx.overhead ?? 6) + (info.accessKeys.length ? 5 : 0); // Zugangskarte besorgen kostet extra
@@ -362,19 +384,20 @@ export function planRaid(ctx, key) {
   const [p1, p2] = MAPS[key].bounds, span = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
   const detour = 1.35; // Wege sind laenger als die Luftlinie
   const base = 4 + span * 0.5 * detour / speed; // Spawn zum ersten Ziel und vom letzten zum Ausgang
-  const cands = [], passive = [];
+  const cands = [], passive = [], away = [];
   for (const id in values) {
     const q = model.quests[id];
     if (ctx.live && st[id].s !== 'active') continue; // im Raid kann man nichts mehr annehmen
-    const c = candidate(q, values[id].value * own, prog, key, info, mode, budget, '');
+    const c = candidate(q, values[id].value * own, prog, key, info, mode, budget, '', exit);
     if (!c) continue; if (!c.here.length) { if (c.any.length) passive.push({ q, objs: c.any }); continue; }
+    if (!c.parts.length) { away.push({ q, objs: c.other }); continue; }
     cands.push(c);
   }
   for (const m of ctx.mates || []) for (const id in m.q) {
     const q = model.quests[id]; if (!q || (ctx.live && !m.q[id][1])) continue;
-    const c = candidate(q, m.q[id][0] * (m.w ?? 1), m.prog, key, info, mode, budget, m.id); if (!c?.here.length) continue;
+    const c = candidate(q, m.q[id][0] * (m.w ?? 1), m.prog, key, info, mode, budget, m.id, exit); if (!c?.parts?.length) continue;
     let e = cands.find(x => x.q === q);
-    if (!e) cands.push(e = { q, gain: 0, fix: {}, kills: [], stops: [], parts: [], any: [], finishes: false, needsItems: false, mine: false, mates: [] });
+    if (!e) cands.push(e = { q, gain: 0, fix: {}, kills: [], stops: [], parts: [], other: [], any: [], finishes: false, needsItems: false, mine: false, mates: [] });
     e.gain += c.gain; e.kills.push(...c.kills); Object.assign(e.fix, c.fix); e.mates.push({ id: m.id, parts: c.parts, finishes: c.finishes });
     e.stops.push(...c.stops.filter(s => !e.stops.some(x => x.o === s.o)));
   }
@@ -410,7 +433,7 @@ export function planRaid(ctx, key) {
   if (ctx.me) cur.r = route(set.flatMap(c => c.stops), ctx.me);
   const minutes = Math.min(info.minutes, cur.minutes);
   return {
-    key, picks: set, rest: pool, passive, route: cur.r, minutes, gain,
+    key, picks: set, rest: pool, passive, away, route: cur.r, minutes, gain,
     score: set.length ? 60 * (gain + passiveGain + mateGain) / (overhead + minutes) : 0,
     finishes: set.filter(c => c.finishes), objectives: set.reduce((s, c) => s + c.parts.length, 0),
   };
@@ -427,8 +450,9 @@ export function planSeries(ctx, base, prof, goal, pins, keys, n) {
   const advance = (o, frac, p) => { const l = left(o, p), won = frac >= 0.5 ? Math.max(1, Math.round(l * Math.min(1, frac))) : Math.max(1, Math.floor(l * frac)); p[o.id] = (p[o.id] || 0) + Math.min(l, won); };
   let st = ctx.st;
   for (let i = 0; i < n; i++) {
-    const values = questValues(model, st, goal, pins);
-    const top = rankMaps({ ...ctx, st, prog, values, mates }, keys)[0];
+    // Auswahl fuer den naechsten Raid (Ausgang, ausgelassene Quests) gilt nur fuer den ersten; dauerhaft ausgeblendete fehlen immer.
+    const values = i || !ctx.values ? questValues(model, st, goal, pins) : ctx.values; if (i) for (const id of ctx.omit || []) delete values[id];
+    const top = rankMaps({ ...ctx, st, prog, values, mates, exit: i ? null : ctx.exit }, keys)[0];
     if (!top || !top.score) break;
     const done = [];
     for (const c of top.picks) {

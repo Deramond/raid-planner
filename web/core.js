@@ -18,7 +18,7 @@ export const S = {
   rev: 0, ui: 'en', goal: 'unlock', lang: 'en', faction: '', edition: 1, name: '', hidden: [], available: true, mode: null, setup: false,
   level: {}, traders: {}, rep: {}, skills: {}, manual: {}, prog: {}, hide: {}, parts: {}, story: {}, skip: {},
   pins: {}, hiddenQ: {}, ach: {}, since: {}, run: {}, prestige: {}, prestigeAt: {}, archive: {}, journal: {},
-  prefs: {}, map: {}, view: {}, presets: [], team: [], room: {}, perks: [], logPause: 0, logSkip: [], logAccount: '', clock: {},
+  next: {}, prefs: {}, map: {}, view: {}, presets: [], team: [], room: {}, perks: [], logPause: 0, logSkip: [], logAccount: '', clock: {},
 };
 /** Gehoert zu einem Durchlauf und wird beim Prestige oder Neustart archiviert und geleert. */
 export const RUNKEYS = ['manual', 'prog', 'traders', 'rep', 'skills', 'hide', 'parts', 'story', 'skip'];
@@ -41,6 +41,8 @@ export const get = async (u, soft) => { const r = await api(u); if (!r.ok) { if 
 export const post = (u, body) => api(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const mode = () => S.mode || logs.mode || 'regular';
 export const per = (k, d = {}) => (S[k][mode()] ??= d);
+/** Auswahl fuer den naechsten Raid: skip { Quest: Zeit }, exit { Karte: [Ausgang, Zeit] }. */
+export const nextRaid = () => { const n = per('next'); n.skip ??= {}; n.exit ??= {}; return n; };
 export const pref = k => S.prefs[k] ?? PREFS[k];
 export const mpref = k => S.map[k] ?? MAPPREFS[k];
 export const left = L.left;
@@ -165,14 +167,17 @@ export function compute() {
   const prof = { level, traders, faction: fac, gates: inf.gates, rep, skills, edition: S.edition, prestige: prestige.v, gateTraders: pref('gateTraders'), advanced: Object.values(base).filter(b => b.s === 'done').length >= 10 };
   const prog = { ...per('prog') }; for (const [i, n] of Object.entries(L.autoProgress(M, base, prof, ev, run))) prog[i] = Math.max(prog[i] || 0, n);
   const st = L.deriveStatus(M, base, prof), values = L.questValues(M, st, S.goal, per('pins', []));
+  // Auswahl nur fuer einen Raid: gilt, bis nach ihr ein Raid zu Ende geht.
+  const next = nextRaid(), over = Math.max(0, ...logs.raids.filter(r => r.m === md).map(r => r.end || 0)); let old = false;
+  for (const [l, at] of [[next.skip, x => x], [next.exit, x => x[1]]]) for (const k in l) if (at(l[k]) < over) { delete l[k]; old = true; } if (old) save();
   const hiddenQ = new Set(per('hiddenQ', []));
-  for (const id in values) if (hiddenQ.has(id) || (!S.available && st[id].s === 'available')) delete values[id];
+  for (const id in values) if (hiddenQ.has(id) || next.skip[id] || (!S.available && st[id].s === 'available')) delete values[id];
   const raids = logs.raids.filter(r => r.m === md).map(r => ({ ...r, key: presetToMap(r.p) }));
   const loads = raids.map(r => (r.start - r.load) / 60000).filter(x => x > 0 && x < 10).sort((a, b) => a - b);
   // Im Team rechnen alle mit denselben Werten, damit jeder dieselbe Reihenfolge der Karten sieht.
   const crew = S.room.code && S.room.plan !== false && S.room.quests ? squad.list.filter(m => m.on && m.q && m.mode === md) : [];
   const done = Object.values(base).filter(b => b.s === 'done').length, focus = S.room.focus, weights = crew.length ? L.teamWeights(focus, [{ id: S.room.id, done }, ...crew]) : {}, heavy = crew.map(m => ({ ...m, w: weights[m.id] }));
-  const ctx = { model: M, st, prog, values, mates: heavy, weight: weights[S.room.id] ?? 1, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
+  const ctx = { model: M, st, prog, values, mates: heavy, omit: hiddenQ, exit: Object.fromEntries(Object.entries(next.exit).map(([k, x]) => [k, x[0]])), weight: weights[S.room.id] ?? 1, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
   const last = raids[raids.length - 1], live = last && !last.end && Date.now() - last.start < 55 * 60000 ? last : null;
   // Nur Screenshots aus dem laufenden Raid zaehlen, sonst laege der Punkt auf der falschen Karte.
   const trail = live ? shots.shots.filter(s => s.t >= live.load).map(L.parseShot) : [], me = trail[trail.length - 1] || null;
