@@ -69,6 +69,7 @@ export function buildModel(raw, text, mapsRaw) {
         maps, anywhere: RAID_TYPES.has(o.type) && (!maps.length || maps.length >= ANYWHERE_FROM),
         night: refs.length > 0 && refs.every(r => r.night), points, bring: bring.filter(Boolean),
         items: o.items || [], fir: !!o.foundInRaid, targets: o.targetNames || [], weapons: o.usingWeapon || [],
+        wear: wearParts(o.wearing, text(o.id, ''), o.id), mods: columns(o.usingWeaponMods),
         wearing: (o.wearing || []).flat().map(w => w.id || w).filter(w => typeof w === 'string'),
         distance: o.distance ? o.distance.value : 0, body: (o.bodyParts || []).length, hours: o.timeFromHour || o.timeUntilHour ? [o.timeFromHour, o.timeUntilHour] : null,
         exit: o.exitName || null, skill: o.skill ? { id: o.skill, v: o.level || o.skillLevel || 0 } : null,
@@ -84,6 +85,19 @@ export function buildModel(raw, text, mapsRaw) {
   return { quests, next, info, mapById, goons: lastSeen, lootKind };
 }
 const AREA_FROM = 25; // Meter
+/** Ausruestung kommt als Liste erlaubter Zusammenstellungen. Daraus wird je Platz eine Auswahl: [[Helm A, Helm B], [Weste A]]. */
+function columns(sets) {
+  const l = (sets || []).map(s => [s].flat().map(x => x?.id || x).filter(x => typeof x === 'string')).filter(s => s.length); if (!l.length) return [];
+  return Array.from({ length: Math.min(...l.map(s => s.length)) }, (_, i) => [...new Set(l.map(s => s[i]))]);
+}
+/** Manche Quests verlangen zwei Teile zusammen ("wearing A and B"), die Daten nennen sie aber wie Alternativen. */
+const TOGETHER = ['65734c186dc1e402c80dc1a2', '666333e93962787efd64004a']; // Dandies, The Good Times - Part 1: gilt auch in anderen Quest-Sprachen
+function wearParts(sets, text, id) {
+  const c = columns(sets), tail = /\bwearing\b(.*)/is.exec(text)?.[1] || '';
+  return c.length === 1 && sets.length === 2 && c[0].length === 2 && (TOGETHER.includes(id) || / and /i.test(tail)) ? c[0].map(i => [i]) : c;
+}
+/** Alles, was fuer ein Ziel getragen oder benutzt werden muss; je Eintrag genuegt eines der Teile. */
+export const gearOf = o => [['weapon', o.weapons], ...(o.wear || (o.wearing?.length ? [o.wearing] : [])).map(l => ['item', l]), ...(o.mods || []).map(l => ['attachment', l])].filter(x => x[1]?.length).map(([kind, list]) => ({ kind, list }));
 /** Abschuesse haben ein Gebiet, aber keinen Ort: Sie werden kein Wegpunkt, sondern bekommen eine Pistole. */
 export const isStop = o => o.type !== 'shoot';
 /** Ausgang oder Uebergang benutzen: beendet den Raid und steht deshalb immer am Ende. Einen Ausgang nur zu finden oder zu markieren zaehlt nicht dazu. */
@@ -328,7 +342,7 @@ export function route(stops, from) {
 function lacks(q, o, key, info, without) {
   if (!without?.size) return null; if (without.has(info.accessKeys[0])) return info.accessKeys[0];
   for (const alt of q.keys?.[key] || []) if (without.has(alt[0])) { const uses = x => x.keys?.some(k => alt.includes(k)); if (uses(o) || !q.objectives.some(x => x.maps.includes(key) && uses(x))) return alt[0]; }
-  for (const i of [o.bring?.[0], o.weapons?.[0] || o.wearing?.[0]]) if (i && without.has(i)) return i;
+  for (const i of [o.bring?.[0], ...gearOf(o).map(g => g.list[0])]) if (i && without.has(i)) return i;
   return null;
 }
 /** Was eine Quest einem Spieler auf dieser Karte bringt; who ist leer fuer einen selbst. Ohne offene Ziele null. */
@@ -482,7 +496,7 @@ export function planSeries(ctx, base, prof, goal, pins, keys, n) {
 
 /** Was vor dem Raid eingepackt werden muss. */
 export function packList(plan, prog, without) {
-  const bring = new Map(), keys = new Map(), gear = [];
+  const bring = new Map(), keys = new Map(), gear = new Map();
   for (const c of plan.picks) {
     if (c.mine === false) continue; // Quests der Mitspieler: die packen selbst
     for (const { o } of c.parts) {
@@ -490,11 +504,22 @@ export function packList(plan, prog, without) {
         const id = o.bring[0], e = bring.get(id) || { id, n: 0, alt: o.bring.length - 1, quests: new Set() };
         e.n += left(o, prog); e.quests.add(c.q.name); bring.set(id, e);
       }
-      if (o.weapons.length || o.wearing.length) gear.push({ q: c.q, o });
+      for (const g of gearOf(o)) { const k = g.list.join(), e = gear.get(k) || { ...g, id: g.list[0], uses: [] }; e.uses.push({ q: c.q, o }); gear.set(k, e); }
     }
     for (const alt of c.q.keys[plan.key] || []) if (!without?.has(alt[0])) { const e = keys.get(alt[0]) || { id: alt[0], alt: alt.length - 1, quests: new Set() }; e.quests.add(c.q.name); keys.set(alt[0], e); }
   }
-  return { bring: [...bring.values()], keys: [...keys.values()], gear };
+  return { bring: [...bring.values()], keys: [...keys.values()], gear: [...gear.values()] };
+}
+
+/** Was ein Mitspieler auf dieser Karte braucht: angenommene Quests und solche auf der Route (planned), auch Ziele, die ueberall gehen. */
+export function mateNeeds(model, m, key, planned = new Set()) {
+  const no = new Set(m.without), picks = [];
+  for (const id in m.q) {
+    const q = model.quests[id]; if (!q || !(m.q[id][1] || planned.has(id))) continue;
+    const parts = q.objectives.filter(o => o.raid && !o.optional && left(o, m.prog) > 0 && (o.anywhere || o.maps.includes(key)) && !lacks(q, o, key, model.info[key], no)).map(o => ({ o }));
+    if (parts.length) picks.push({ q, parts });
+  }
+  return packList({ key, picks }, m.prog, no);
 }
 
 /** Abzugebende Gegenstaende ueber alle passenden Quests. */

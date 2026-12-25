@@ -102,7 +102,7 @@ export function view() {
     <span class="small dim">In game <span id="clock">${clock.join(' or ')}</span> · ${info.minutes} min${info.players ? ` · ${esc(info.players)} players` : ''}${goon && Date.now() - goon < 6048e5 ? ` · Goons last seen ${when(goon)}` : ''}${srv ? ` · Server ${esc(S.prefs.privacy ? srv.split('-')[0] : srv.split(' ')[0])}` : ''}</span>
     <span class="facts"><span><b>${p.picks.length}</b> quests${theirs ? ` (${theirs} of teammates)` : ''}${p.rest.length ? ` + ${p.rest.length} optional` : ''}</span><span><b>${p.finishes.length}</b> completable</span><span><b>≈ ${Math.round(p.minutes)}</b> min</span><span><b>${num(Math.round(p.route.meters))}</b> m</span></span></div>
   <div class="plan ${side ? '' : 'wide'}">
-    <section>${viewMe(p, key)}<div class="map" id="map" ${mpref('tall') ? `style="height:${mpref('tall')}px"` : ''}></div><div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, pack) || '<p class="dim">Nothing special needed.</p>'}</div>${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${viewLack(p)}</div>${legend(p)}</section>
+    <section>${viewMe(p, key)}<div class="map" id="map" ${mpref('tall') ? `style="height:${mpref('tall')}px"` : ''}></div><div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, pack) || '<p class="dim">Nothing special needed.</p>'}</div>${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${viewLack(p)}${viewMates(p)}</div>${legend(p)}</section>
     <button class="sidebtn" data-a="side" aria-expanded="${side}" title="${side ? 'Hide the quest menu' : 'Show the quest menu'}">${side ? '›' : `<span>‹ Quests (${p.picks.length + p.rest.length})</span>`}</button>
     <aside class="side" ${side ? '' : 'hidden'}>
       <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['kappa', 'Kappa']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span><label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label></div>
@@ -158,12 +158,26 @@ function viewLack(p) {
   const by = new Map(); for (const x of p.lack) by.set(x.item, (by.get(x.item) || new Set()).add(x.q.name)); if (!by.size) return '';
   return `<h3 class="dim">Not taking</h3><div class="packlist">${[...by].map(([i, l]) => box(i, 0, esc(D.M.item(i)), `Leaves out: ${[...l].slice(0, 3).map(esc).join(', ')}${l.size > 3 ? ` and ${l.size - 3} more` : ''}`, true)).join('')}</div>`;
 }
+/** Einblendbar: was die Mitspieler auf dieser Karte brauchen. Bei Abschuessen mit Vorgaben zaehlen Ziel, Stand und alle erlaubten Waffen. */
+function viewMates(p) {
+  const all = squad.list.filter(m => m.on && m.mode === mode()); if (!all.length) return '';
+  const on = mpref('mateItems'), name = i => esc(D.M.item(i)), planned = new Set(p.picks.map(c => c.q.id));
+  const tile = (i, n, title, sub) => `<div class="item need mate"><b>${n}×</b>${icon(i)}<div>${title}<div class="small dim">${sub}</div></div></div>`;
+  const list = g => (g.list.length > 1 ? `<details><summary>${many(g.list.length, g.kind, g.kind + 's')} allowed</summary>${g.list.map(name).join(', ')}</details>` : '');
+  const gear = (g, m) => tile(g.id, 1, name(g.id), g.uses.map(({ q, o }) => `<div>${esc(q.name)}: ${esc(o.text)}${o.count > 1 ? ` <b>(${Math.min(o.count, m.prog[o.id] || 0)}/${o.count})</b>` : ''}</div>`).join('') + list(g));
+  const block = m => {
+    if (!m.q) return '<p class="small dim">Does not share quests.</p>'; const k = L.mateNeeds(D.M, m, p.key, planned), alt = x => (x.alt ? ` or ${many(x.alt, 'alternative', 'alternatives')}` : '');
+    const h = k.gear.map(g => gear(g, m)).join('') + k.keys.map(x => tile(x.id, 1, name(x.id), `Key for ${esc([...x.quests].join(', '))}${alt(x)}`)).join('') + k.bring.map(x => tile(x.id, x.n, name(x.id), esc([...x.quests].join(', ')) + alt(x))).join('');
+    return h ? `<div class="packlist">${h}</div>` : '<p class="small dim">Needs nothing special here.</p>';
+  };
+  return `<label class="row mates"><input type="checkbox" data-a="mprefc" data-k="mateItems" ${on ? 'checked' : ''}><span>Show what teammates need<span class="small dim block">Weapons, gear, keys and quest items for this map, including quests that work on any map.</span></span></label>${on ? all.map(m => `<h3>${dot(m)}${esc(m.name)}</h3>${block(m)}`).join('') : ''}`;
+}
 function viewPack(p, k, optional) {
   const access = optional || D.ctx.without.has(D.M.info[p.key].accessKeys[0]) ? [] : D.M.info[p.key].accessKeys, row = (i, sub, n = 1) => box(i, n, esc(D.M.item(i)), sub);
   const h = (access.length ? row(access[0], 'Map access' + (access.length > 1 ? `, or ${access.length - 1} alternatives` : '')) : '')
     + k.keys.map(x => row(x.id, 'Key for ' + esc([...x.quests].join(', ')) + (x.alt ? `, ${x.alt} alternatives` : ''))).join('')
     + k.bring.map(x => row(x.id, esc([...x.quests].join(', ')) + (x.alt ? `, ${x.alt} alternatives` : ''), x.n)).join('')
-    + k.gear.map(g => box(g.o.weapons[0] || g.o.wearing[0], 1, g.o.weapons.length ? esc(D.M.item(g.o.weapons[0])) + (g.o.weapons.length > 1 ? ` <span class="dim">or ${g.o.weapons.length - 1} others</span>` : '') : 'Required gear: ' + esc(D.M.item(g.o.wearing[0])), esc(g.q.name) + (g.o.weapons.length && g.o.wearing.length ? ', plus required clothing' : ''))).join('');
+    + k.gear.map(g => box(g.id, 1, esc(D.M.item(g.id)) + (g.list.length > 1 ? ` <span class="dim" title="${esc(g.list.map(i => D.M.item(i)).join(', '))}">or ${many(g.list.length - 1, 'other', 'others')}</span>` : ''), `${{ weapon: 'Weapon', item: 'Wear', attachment: 'Attachment' }[g.kind]} for ${esc([...new Set(g.uses.map(u => u.q.name))].join(', '))}`)).join('');
   return h;
 }
 

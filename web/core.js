@@ -11,7 +11,7 @@ export const PREFS = {
   gateTraders: true, hStations: true, hSkills: true, hTraders: true,
   autoMap: 'start', search: 'ctrl+k', undo: 'ctrl+z',
 };
-export const MAPPREFS = { layers: { pmc: true, shared: true }, loot: [], names: true, color: 'plan', palette: 'okabe', zoomSpeed: 1, panSpeed: 1, zone: 0.24, tips: 'normal', cursor: false, meSize: 40, meStyle: 'arrow', story: true, start: false, side: true, rest: true, hide: [], colors: {}, team: false, tall: 0 };
+export const MAPPREFS = { layers: { pmc: true, shared: true }, loot: [], names: true, color: 'plan', palette: 'okabe', zoomSpeed: 1, panSpeed: 1, zone: 0.24, tips: 'normal', cursor: false, meSize: 40, meStyle: 'arrow', story: true, start: false, side: true, rest: true, hide: [], colors: {}, team: false, mateItems: false, tall: 0 };
 
 /** Alles, was gespeichert wird. Felder mit {} sind je Spielmodus getrennt. */
 export const S = {

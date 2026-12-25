@@ -37,6 +37,10 @@ Nur für einen Raid: Quests auslassen ("Not this raid") und den Ausgang wählen,
 
 Benötigte Items sind abwählbar: Route und Kartenwertung lassen dann weg, was sie braucht. Gilt, bis das Item wieder angehakt wird.
 
+Items der Mitspieler sind einblendbar (Waffen, Ausrüstung, Schlüssel, Quest-Items je Karte, auch für Quests, die überall gehen).
+
+Pflichtausrüstung wird vollständig angezeigt: jedes Kleidungsstück, jede Waffe und jeder vorgeschriebene Aufsatz einzeln.
+
 ## Anders gelöst
 
 - **Team:** ohne Anmeldung, nur mit Einladungscode. Verschlüsselt (AES-GCM, Schlüssel aus dem Code) über die öffentlichen MQTT-Vermittler EMQX und HiveMQ; ein eigener Vermittler ist möglich. Austausch über Dateien geht weiterhin.
