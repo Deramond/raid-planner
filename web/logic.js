@@ -331,10 +331,17 @@ function candidate(q, value, prog, key, info, mode, budget, who) {
   return { q, here, gain, fix, kills, stops, parts, any, finishes: finishes && prob === 1, needsItems: items, mine: true, mates: [] };
 }
 
+/** Gewicht je Spieler fuer die gemeinsame Planung. focus: { m: 'equal' | 'behind' | 'player', id }, players: [{ id, done }].
+ *  behind: 20 Quests Rueckstand zaehlen doppelt, ab 40 dreifach. player: vierfach; ist er nicht dabei, zaehlen alle gleich. */
+export function teamWeights(focus, players) {
+  const top = Math.max(0, ...players.map(p => p.done ?? 0));
+  return Object.fromEntries(players.map(p => [p.id, focus?.m === 'player' ? (p.id === focus.id ? 4 : 1) : focus?.m === 'behind' && Number.isFinite(p.done) ? Math.round(100 * (1 + Math.min(2, (top - p.done) / 20))) / 100 : 1]));
+}
+
 /** Bester Raid auf einer Karte: waehlt Quests, solange sie pro Minute mehr bringen, als sie kosten.
- *  ctx.mates: Mitspieler { id, q: { questId: [Wert, angenommen] }, prog }. Gemeinsame Ziele kosten nur einmal Weg. */
+ *  ctx.mates: Mitspieler { id, q: { questId: [Wert, angenommen] }, prog, w }. Gemeinsame Ziele kosten nur einmal Weg. ctx.weight und w: Gewicht des Spielers. */
 export function planRaid(ctx, key) {
-  const { model, st, prog, values, mode } = ctx;
+  const { model, st, prog, values, mode } = ctx, own = ctx.weight ?? 1;
   const info = model.info[key]; if (!info) return null;
   const overhead = (ctx.overhead ?? 6) + (info.accessKeys.length ? 5 : 0); // Zugangskarte besorgen kostet extra
   const budget = info.minutes * 0.75;
@@ -346,21 +353,21 @@ export function planRaid(ctx, key) {
   for (const id in values) {
     const q = model.quests[id];
     if (ctx.live && st[id].s !== 'active') continue; // im Raid kann man nichts mehr annehmen
-    const c = candidate(q, values[id].value, prog, key, info, mode, budget, '');
+    const c = candidate(q, values[id].value * own, prog, key, info, mode, budget, '');
     if (!c) continue; if (!c.here.length) { if (c.any.length) passive.push({ q, objs: c.any }); continue; }
     cands.push(c);
   }
   for (const m of ctx.mates || []) for (const id in m.q) {
     const q = model.quests[id]; if (!q || (ctx.live && !m.q[id][1])) continue;
-    const c = candidate(q, m.q[id][0], m.prog, key, info, mode, budget, m.id); if (!c?.here.length) continue;
+    const c = candidate(q, m.q[id][0] * (m.w ?? 1), m.prog, key, info, mode, budget, m.id); if (!c?.here.length) continue;
     let e = cands.find(x => x.q === q);
     if (!e) cands.push(e = { q, gain: 0, fix: {}, kills: [], stops: [], parts: [], any: [], finishes: false, needsItems: false, mine: false, mates: [] });
     e.gain += c.gain; e.kills.push(...c.kills); Object.assign(e.fix, c.fix); e.mates.push({ id: m.id, parts: c.parts, finishes: c.finishes });
     e.stops.push(...c.stops.filter(s => !e.stops.some(x => x.o === s.o)));
   }
   for (const c of cands) c.fixed = Object.values(c.fix).reduce((a, b) => a + b, 0);
-  const passiveGain = passive.reduce((s, p) => s + values[p.q.id].value * 0.08, 0) + cands.reduce((s, c) => s + (c.any.length ? values[c.q.id].value * 0.04 : 0), 0);
-  const mateGain = (ctx.mates || []).reduce((s, m) => s + Object.keys(m.q).reduce((n, id) => {
+  const passiveGain = own * (passive.reduce((s, p) => s + values[p.q.id].value * 0.08, 0) + cands.reduce((s, c) => s + (c.any.length ? values[c.q.id].value * 0.04 : 0), 0));
+  const mateGain = (ctx.mates || []).reduce((s, m) => s + (m.w ?? 1) * Object.keys(m.q).reduce((n, id) => {
     const q = model.quests[id], c = q && (!ctx.live || m.q[id][1]) && candidate(q, m.q[id][0], m.prog, key, info, mode, budget, m.id); return n + (c && c.any.length ? m.q[id][0] * (c.here.length ? 0.04 : 0.08) : 0);
   }, 0), 0);
   const cost = set => {

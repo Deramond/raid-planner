@@ -16,7 +16,7 @@ Stand: 25.12.2026. Grundlage waren die Seiten, Menüs und Einstellungen von Tark
 | Route und optionale Route | Orange: bester Raid pro Minute. Blau gepunktet: führt ab dem Ende der Route durch alle übrigen Quests der Karte; unter Filter abschaltbar | Next raid |
 | Required items | Schlüssel, Ausrüstung und Mitbringsel für den Raid als Liste unter der Karte | Next raid |
 | Kill-Gebiete | Abschuss-Ziele mit Gebiet: Pistole und Fläche statt Nummer, kein Wegpunkt | Next raid |
-| Team | Position immer, Quests wahlweise; Mitspieler mit Blickrichtung und Spur auf der Karte, gemeinsame Kartenwertung, Route und nächste Raids; Tool als Zip für Mitspieler | Team |
+| Team | Position immer, Quests wahlweise; Mitspieler mit Blickrichtung und Spur auf der Karte, gemeinsame Kartenwertung, Route und nächste Raids, wahlweise alle gleich, Rückstand aufholen oder ein Spieler zuerst; Tool als Zip für Mitspieler | Team |
 | Crafts | Rangliste nach Geld oder Crafting-Erfahrung pro Stunde, dazu je Station die drei besten Rezepte zum günstigen Leveln, mit Flohmarktpreisen (24-Stunden-Schnitt) von tarkov.dev | Crafts |
 | Quest-Menü | Seitenleiste neben der Karte ein- und ausklappbar | Next raid |
 | Gegenstände | Bedarf aus Quests und Hideout, Buchen auf den dringendsten Bedarf, Behalten oder Verkaufen, Preise bei Händlern, Herstellung, Tausch | Gegenstände |

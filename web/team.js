@@ -1,5 +1,5 @@
 // Live-Team: eigenen Stand senden, Stand der Mitspieler pruefen und in core.squad ablegen. Kein HTML.
-import { S, D, squad, mode, flags, hash, MODES } from './core.js';
+import { S, D, squad, mode, flags, hash, save, MODES } from './core.js';
 import { MAPS } from './maps.js';
 import { join } from './relay.js';
 
@@ -14,12 +14,17 @@ const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 export function snapshot() {
   const o = { v: 1, id: S.room.id, n: S.name || 'Teammate', c: S.room.color || 0, m: mode(), l: D.prof.level, map: D.live && MAPS[D.live.key] ? D.live.key : null, srv: D.live?.srv ? hash(D.live.srv) : 0 };
   if (D.me) { o.me = [D.me.x, D.me.y, D.me.z, D.me.fx, D.me.fz].map(r2); o.at = D.me.t; o.way = D.trail.slice(-40).map(p => [r1(p.x), r1(p.z)]); }
+  const f = S.room.focus; if (f) o.f = [f.m, f.id || '', f.n, f.by];
   if (S.room.quests) {
-    o.q = {}; o.p = {};
+    o.q = {}; o.p = {}; o.d = D.done;
     for (const id in D.values) { o.q[id] = [r2(D.values[id].value), D.st[id].s === 'active' ? 1 : 0]; for (const x of D.M.quests[id].objectives) if (D.prog[x.id]) o.p[x.id] = D.prog[x.id]; }
   }
   return o;
 }
+
+/** Wer beim Planen mehr zaehlt, gilt fuers ganze Team: Die Einstellung mit der hoechsten Nummer gewinnt, Uhrzeiten spielen keine Rolle. */
+export const newer = (a, b) => !!a && (!b || a.n > b.n || (a.n === b.n && a.by > b.by));
+export function setFocus(m, id = '') { S.room.focus = { m, id, n: (S.room.focus?.n || 0) + 1, by: S.room.id }; }
 
 /** Fremde Daten nie ungeprueft uebernehmen. */
 export function clean(o, now = Date.now()) {
@@ -31,11 +36,13 @@ export function clean(o, now = Date.now()) {
   if (o.q && typeof o.q === 'object') {
     m.q = {}; for (const [k, v] of Object.entries(o.q).slice(0, 600)) if (hex.test(k) && nums(v, 2)) m.q[k] = [n(v[0], 0, 200), v[1] ? 1 : 0];
     for (const [k, v] of Object.entries(o.p || {}).slice(0, 2000)) if (/^\w{1,40}$/.test(k) && Number.isFinite(v) && v > 0) m.prog[k] = v;
-    m.active = Object.keys(m.q).filter(k => m.q[k][1]);
+    m.active = Object.keys(m.q).filter(k => m.q[k][1]); if (Number.isFinite(o.d)) m.done = n(o.d, 0, 2000) | 0;
   }
+  const f = o.f, uid = /^[0-9a-f]{16}$/;
+  if (Array.isArray(f) && ['equal', 'behind', 'player'].includes(f[0]) && (f[0] === 'player' ? uid.test(f[1]) : f[1] === '') && Number.isInteger(f[2]) && f[2] > 0 && f[2] < 1e9 && uid.test(f[3])) m.focus = { m: f[0], id: f[1], n: f[2], by: f[3] };
   return m;
 }
-const planPart = m => JSON.stringify([m.on, m.mode, m.map, m.srv, m.q, m.prog]);
+const planPart = m => JSON.stringify([m.on, m.mode, m.map, m.srv, m.q, m.prog, m.done]);
 
 function receive(o) {
   if (!o || o.id === S.room.id || !Number.isFinite(o.s)) return;
@@ -44,8 +51,9 @@ function receive(o) {
   const m = clean(o); if (!m) return; m.s = o.s; if (o.hello) sentAt = 0; // Neue sofort begruessen
   if (old?.me && m.me && Math.abs(old.me.t - m.me.t) < 3000) m.me.t = old.me.t;
   if (!old) { if (squad.list.length >= MAX) return; squad.list.push(m); squad.list.sort((a, b) => a.name.localeCompare(b.name)); } else squad.list[i] = m;
+  const turn = newer(m.focus, S.room.focus); if (turn) { S.room.focus = m.focus; save(); }
   const look = x => JSON.stringify([x.name, x.color, x.level, x.me, x.trail]);
-  if (!old || planPart(old) !== planPart(m)) told('calc'); else if (look(old) !== look(m)) told('draw');
+  if (!old || turn || planPart(old) !== planPart(m)) told('calc'); else if (look(old) !== look(m)) told('draw');
 }
 
 async function send(extra) { const o = { ...snapshot(), ...extra, s: Date.now() }; if (o.at) { o.age = o.s - o.at; delete o.at; } await conn?.send(o); }
