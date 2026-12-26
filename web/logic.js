@@ -384,6 +384,34 @@ export function route(stops, from) {
   return best;
 }
 
+/** Weg zwischen zwei Orten; ein Stockwerk kostet extra, damit die Reihenfolge nicht zwischen Etagen springt. */
+const stairs = (a, b) => dist(a, b) + 3 * Math.min(6, Math.abs((a.y || 0) - (b.y || 0)));
+/** Figuren-Fundorte in einen fertigen Weg einweben; Ausgaenge bleiben am Ende. limit: hoechster Umweg je Ort in Metern, 0 = alle. pick sind die genommenen, extra die zusaetzlichen Meter. */
+export function withFigures(way, figs, from, limit = 0) {
+  const isEnd = s => s.stop.o && isExit(s.stop.o); let on = way.filter(s => !isEnd(s)); const end = way.filter(isEnd), pool = figs.map(f => ({ stop: f, p: f.points[0] })), pick = []; if (!pool.length) return { order: way, pick, extra: 0 };
+  const free = !way.length, at = i => (i < 0 ? from : on[i]?.p || (i === on.length ? end[0]?.p : null)), leg = (a, b) => (a && b ? stairs(a, b) : 0);
+  // Umweg, wenn p zwischen Station i-1 und i kommt.
+  const cost = (p, i) => leg(at(i - 1), p) + leg(p, at(i)) - leg(at(i - 1), at(i));
+  const best = p => { let b = null; for (let i = 0; i <= on.length; i++) { const d = cost(p, i); if (!b || d < b.d) b = { d, i }; } return b; };
+  while (pool.length) {
+    let b = null; for (const f of pool) { const x = best(f.p); if (!b || x.d < b.d) b = { ...x, f }; }
+    if (limit && !free && b.d > limit) break; on.splice(b.i, 0, b.f); pick.push(b.f.stop); pool.splice(pool.indexOf(b.f), 1);
+  }
+  const polish = () => { for (let go = true, n = 0; go && n < 60; n++) {
+    go = false;
+    for (let i = 0; i < on.length - 1; i++) for (let j = i + 1; j < on.length; j++) if (leg(at(i - 1), at(j)) + leg(at(i), at(j + 1)) - leg(at(i - 1), at(i)) - leg(at(j), at(j + 1)) < -0.01) { on.splice(i, j - i + 1, ...on.slice(i, j + 1).reverse()); go = true; }
+    // Kurze Stuecke an eine bessere Stelle verschieben, auch umgedreht.
+    for (let k = 1; k <= 3; k++) for (let i = 0; i + k <= on.length; i++) {
+      const a = at(i), z = at(i + k - 1), was = leg(at(i - 1), a) + leg(z, at(i + k)) - leg(at(i - 1), at(i + k)), part = on.splice(i, k); let b = { d: was - 0.01, i, r: false, same: true };
+      for (let j = 0; j <= on.length; j++) for (const r of [false, true]) { const [h, t] = r ? [z, a] : [a, z], d = leg(at(j - 1), h) + leg(t, at(j)) - leg(at(j - 1), at(j)); if (d < b.d) b = { d, i: j, r }; }
+      on.splice(b.i, 0, ...(b.r ? part.reverse() : part)); if (!b.same) go = true;
+    }
+  } };
+  // Zwei Anfaenge verbessern und den kuerzeren Weg nehmen.
+  const sum = () => on.reduce((m, s, i) => m + leg(at(i - 1), s.p), leg(at(on.length - 1), end[0]?.p)); polish(); const one = on, m1 = sum();
+  on = route([...one.map(s => ({ ...s.stop, points: [s.p], src: s })), ...end.map(s => ({ ...s.stop, points: [s.p] }))], from).order.filter(s => s.stop.src).map(s => s.stop.src); polish(); if (m1 <= sum()) on = one;
+  const order = [...on, ...end]; return { order, pick, extra: Math.max(0, length(order, from) - length(way, from)) };
+}
 /** Gegenstand, den der Spieler nicht mitnimmt und ohne den dieses Ziel hier nicht geht, sonst null. */
 function lacks(o, key, info, without) {
   if (!without?.size) return null; if (without.has(info.accessKeys[0])) return info.accessKeys[0];

@@ -9,6 +9,7 @@ import { convert, wikiTitle } from './wiki.js';
 import * as R from './relay.js';
 import { clean } from './team.js';
 import * as K from './crafts.js';
+import { FIGS, FIGSPOTS, CLASSES, imgUrl } from './figurines.js';
 import { parseLogs, sessionTime, SHOT } from './logparse.js';
 const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'OK    ' : 'FEHLER'} ${n} ${c ? '' : x}`);
 const map = (id, n) => ({ id, normalizedName: n, raidDuration: 40, bosses: [], extracts: [] });
@@ -187,6 +188,17 @@ for (const mode of ['regular', 'pve']) {
   const kinds = new Set(Object.values(LOOT).flatMap(g => Object.keys(g[3]))), loot = Object.values(M.info).flatMap(i => i.loot), lost = loot.filter(l => !kinds.has(M.lootKind[l.lootContainer]));
   ok(`${mode}: alle Beute-Container zugeordnet (${loot.length})`, loot.length > 5000 && !lost.length, [...new Set(lost.map(l => M.lootKind[l.lootContainer] || l.lootContainer))].join());
   const sp = spread([[0, 0], [0, 0], [1, 1], [5, 0], [100, 100], [101, 100], [3, 3], [2, 2]], 23); ok(`${mode}: Kartennummern überdecken sich nicht`, sp.every((a, i) => sp.every((b, j) => i === j || Math.hypot(a[0] - b[0], a[1] - b[1]) > 22)));
+  { const bad = [], keys = new Set(Object.values(M.info).flatMap(i => i.locks.map(l => l.key))); let n = 0, pics = 0;
+    for (const k in FIGSPOTS) for (const s of FIGSPOTS[k]) {
+      n++; if (!M.info[k] || !s.hint || !Object.keys(s.figs).length || Object.keys(s.figs).some(f => !FIGS[f]) || (s.key && !keys.has(s.key))) bad.push(k + ': ' + s.hint); pics += Object.values(s.figs).flat().length; if (!s.p) continue;
+      if (s.key) { const d = Math.min(...M.info[k].locks.filter(l => l.key === s.key).map(l => Math.hypot(l.position.x - s.p.x, l.position.z - s.p.z))); if (d > 12) bad.push(`${k}: Schloss ${Math.round(d)} m entfernt: ${s.hint}`); }
+      const [a, b] = MAPS[k].bounds.map(c => project(k, ...c)), [x, y] = project(k, s.p.x, s.p.z); if (x < Math.min(a[0], b[0]) || x > Math.max(a[0], b[0]) || y < Math.min(a[1], b[1]) || y > Math.max(a[1], b[1])) bad.push(k + ': außerhalb: ' + s.hint);
+    }
+    const ids = Object.values(FIGS); ok(`${mode}: Figuren-Fundorte sind gültig (${n} Orte, ${pics} Bilder)`, !bad.length && n > 120 && pics > 300 && ids.every(f => t.data.tasks && CLASSES[f[1]] && /^[0-9a-f]{24}$/.test(f[2])) && new Set(ids.map(f => f[2])).size === ids.length, bad.join(' | ')); }
+  { const P = (x, z) => ({ x, y: 0, z }), st = (id, p, type = 'visit') => ({ o: { id, type }, q: {}, points: [p] }), way = L.route([st('a', P(0, 0)), st('b', P(100, 0)), st('e', P(200, 0), 'extract')], P(-50, 0)).order, F1 = st('f1', P(50, 5), 'figurine'), F2 = st('f2', P(100, 300), 'figurine'), ids = r => r.order.map(s => s.stop.o.id).join();
+    const real = FIGSPOTS.customs.filter(s => s.p).map(s => ({ o: { type: 'figurine' }, points: [s.p] })), len = l => L.withFigures([], l).extra, full = len(real), part = [2, 3, 5].map(n => len(real.filter((_, i) => i % n))); ok(`${mode}: weniger Fundorte, kürzerer Weg`, part.every(x => x < full * 1.05), [full, ...part].map(Math.round).join());
+    const a = L.withFigures(way, [F1, F2], P(-50, 0)), b = L.withFigures(way, [F1, F2], P(-50, 0), 50), c = L.withFigures([], [F1, F2]), d = L.withFigures(way, [], P(-50, 0));
+    ok(`${mode}: Figuren-Route`, ids(a).endsWith('e') && a.pick.length === 2 && a.extra > 400 && ids(b) === 'a,f1,b,e' && b.extra < 5 && c.pick.length === 2 && ids(d) === 'a,b,e' && d.extra === 0, [ids(a), a.extra, ids(b), b.extra, ids(c), ids(d)].join(' ')); }
   const named = qs.flatMap(q => q.objectives).filter(o => o.type === 'extract' && o.exit && !o.anywhere && !/V-Ex_light/.test(o.exit) /* fehlt bei tarkov.dev */); ok(`${mode}: benannte Ausgänge haben einen Ort`, named.length > 8 && named.every(o => o.maps.every(k => o.extra[k] || o.points[k])), named.filter(o => !o.maps.every(k => o.extra[k] || o.points[k])).map(o => o.exit).join());
   const outpost = M.quests['60e71b9bbd90872cb85440f3'].objectives[0]; ok(`${mode}: Flächen von Capturing Outposts`, outpost.areas.customs?.length === 1 && outpost.areas.shoreline?.length === 1 && outpost.areas.woods?.length === 1, JSON.stringify(Object.keys(outpost.areas)));
   let off = 0, all = 0; for (const q of qs) for (const o of q.objectives) for (const k in o.points) for (const p of o.points[k]) { all++; const [a, b] = MAPS[k].bounds.map(c => project(k, ...c)), [x, y] = project(k, p.x, p.z), pad = 12; if (x < Math.min(a[0], b[0]) - pad || x > Math.max(a[0], b[0]) + pad || y < Math.min(a[1], b[1]) - pad || y > Math.max(a[1], b[1]) + pad) off++; }

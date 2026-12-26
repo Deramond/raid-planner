@@ -11,7 +11,7 @@ export const PREFS = {
   gateTraders: true, hStations: true, hSkills: true, hTraders: true,
   autoMap: 'start', search: 'ctrl+k', undo: 'ctrl+z',
 };
-export const MAPPREFS = { layers: { pmc: true, shared: true }, loot: [], names: true, color: 'plan', palette: 'okabe', zoomSpeed: 1, panSpeed: 1, zone: 0.24, tips: 'normal', cursor: false, meSize: 40, meStyle: 'arrow', story: true, start: false, side: true, rest: true, hide: [], colors: {}, team: false, mateItems: false, tall: 0 };
+export const MAPPREFS = { layers: { pmc: true, shared: true }, loot: [], names: true, color: 'plan', palette: 'okabe', zoomSpeed: 1, panSpeed: 1, zone: 0.24, tips: 'normal', cursor: false, meSize: 40, meStyle: 'arrow', story: true, start: false, side: true, rest: true, figs: false, figsOff: [], figMax: 0, hide: [], colors: {}, team: false, mateItems: false, tall: 0 };
 
 /** Alles, was gespeichert wird. Felder mit {} sind je Spielmodus getrennt. */
 export const S = {
@@ -42,7 +42,7 @@ export const post = (u, body) => api(u, { method: 'POST', headers: { 'Content-Ty
 export const mode = () => S.mode || logs.mode || 'regular';
 export const per = (k, d = {}) => (S[k][mode()] ??= d);
 /** Auswahl fuer den naechsten Raid: skip { Quest: Zeit }, exit { Karte: [Ausgang, Zeit] }. */
-export const nextRaid = () => { const n = per('next'); n.skip ??= {}; n.exit ??= {}; return n; };
+export const nextRaid = () => { const n = per('next'); n.skip ??= {}; n.exit ??= {}; n.figs ??= {}; return n; };
 export const pref = k => S.prefs[k] ?? PREFS[k];
 export const mpref = k => S.map[k] ?? MAPPREFS[k];
 export const left = L.left;
@@ -169,7 +169,7 @@ export function compute() {
   const st = L.deriveStatus(M, base, prof), values = L.questValues(M, st, S.goal, per('pins', []));
   // Auswahl nur fuer einen Raid: gilt, bis nach ihr ein Raid zu Ende geht.
   const next = nextRaid(), over = Math.max(0, ...logs.raids.filter(r => r.m === md).map(r => r.end || 0)); let old = false;
-  for (const [l, at] of [[next.skip, x => x], [next.exit, x => x[1]]]) for (const k in l) if (at(l[k]) < over) { delete l[k]; old = true; } if (old) save();
+  for (const [l, at] of [[next.skip, x => x], [next.figs, x => x], [next.exit, x => x[1]]]) for (const k in l) if (at(l[k]) < over) { delete l[k]; old = true; } if (old) save();
   const hiddenQ = new Set(per('hiddenQ', []));
   for (const id in values) if (hiddenQ.has(id) || next.skip[id] || (!S.available && st[id].s === 'available')) delete values[id];
   const raids = logs.raids.filter(r => r.m === md).map(r => ({ ...r, key: presetToMap(r.p) }));

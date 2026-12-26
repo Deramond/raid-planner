@@ -49,6 +49,8 @@ Verlangt eine Quest einen Ausgang mit Bedingung (Geld fürs Auto, grüne Leuchtp
 
 Die Karte wechselt selbst auf die passende Etage: bei jedem neuen Screenshot auf die eigene, beim Öffnen einer Markierung auf deren Etage. Eine von Hand gewählte Etage bleibt bis dahin stehen.
 
+Figuren-Route (Haken „Add figurine route“ unter der Karte, Standard aus): nimmt die bekannten Fundorte der Tarko-Figuren als eigene Stationen in den Laufweg auf, der Ausgang bleibt am Ende. Darunter lassen sich die Figuren einzeln oder je Klasse (PMC, Scav, Boss, Trader, Other) abwählen und der Umweg je Ort begrenzen. Ein Klick auf eine Markierung zeigt die Screenshots des Orts, „Checked this spot“ nimmt ihn bis zum Ende des nächsten Raids heraus. Schlüssel für verschlossene Räume stehen bei den benötigten Items. Die Orte stehen in `web/figurines.js`: Beschreibung und Bilder aus dem Escape from Tarkov Wiki (die Bilder werden von dort geladen, nicht kopiert), Koordinaten selbst verortet, ungefähre mit `near`. Die Wahl der Karte und die Quest-Auswahl ändern sich dadurch nicht.
+
 ## Anders gelöst
 
 - **Team:** ohne Anmeldung, nur mit Einladungscode. Verschlüsselt (AES-GCM, Schlüssel aus dem Code) über die öffentlichen MQTT-Vermittler EMQX und HiveMQ; ein eigener Vermittler ist möglich. Austausch über Dateien geht weiterhin.
