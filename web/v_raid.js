@@ -5,6 +5,7 @@ import { MAPS } from './maps.js';
 import { mountMap, pinColor, PALETTES, typeName, floorAt } from './mapview.js';
 import { chapterPhase, activeSteps, gameClock } from './progress.js';
 import * as G from './v_figs.js';
+import { condition } from './v_profile.js';
 import { $, esc, many, num, when, icon, objRow, star, questInfo, traderName, avatar, ext, opt, badge, mateRow, agoTag, ago, dot, toast, STATUS } from './ui.js';
 
 const planOf = key => (D.live?.key === key && D.livePlan) || D.rank.find(r => r.key === key);
@@ -97,6 +98,14 @@ function since(q) {
   return ' · ' + (b.src === 'log' ? `<span title="According to your logs. The logs show no hand-in since then.">accepted ${day}</span>` : b.src === 'manual' ? `marked active by you ${day}` : '<span title="Not in your logs, concluded from another quest.">assumed active</span>');
 }
 
+/** Was der Modus "Prestige" gerade bevorzugt und was fuer das naechste Prestige noch fehlt. */
+function viewAim() {
+  if (S.goal !== 'prestige') return ''; const a = D.ctx.aim;
+  if (!a) return '<p class="small dim">You have reached the highest known prestige. Quests are ranked as in “Unlock quests”.</p>';
+  const open = a.conditions.map(condition).filter(c => !c.ok);
+  return `<p class="small dim">Quests required for prestige ${a.v} come first${a.short ? `, then the ones with the most experience until you reach level ${a.level}` : ''}.</p><details class="small" data-key="aim"><summary>Still open for prestige ${a.v} (${open.length})</summary>${open.map(c => `<div class="lrow"><span>${c.quest ? `<button class="link" data-a="goto" data-q="${c.quest}">${esc(c.text)}</button>` : esc(c.text)}</span><span class="small dim">${esc(c.sub || '')}</span></div>`).join('')}</details>`;
+}
+
 export function view() {
   const best = D.rank[0], key = raidKey(), p = planOf(key);
   if (!p) return '<p class="empty">All maps are hidden. Show at least one in the settings.</p>';
@@ -119,7 +128,7 @@ export function view() {
     <section>${viewGym()}${viewMe(p, key)}<div class="map" id="map"></div><div class="mapsize" id="mapsize" role="separator" aria-orientation="horizontal" aria-label="Map height" aria-valuemin="${TALL[0]}" aria-valuemax="${TALL[1]}" tabindex="0" title="Drag to resize the map, double-click for the default size"></div><div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, { ...pack, keys: pack.keys.map(x => ({ ...x, later: twice.get(x.id) })) }) || '<p class="dim">Nothing special needed.</p>'}</div>${figKeys.length ? `<h3 class="dim">For the figurine route</h3><div class="packlist">${figKeys.map(x => box(x.id, 1, esc(D.M.item(x.id)), 'Key for ' + esc(x.spots.join('; ')))).join('')}</div>` : ''}${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${extra.html ? `<h3 class="dim">Optional objectives</h3><p class="small dim">Not needed to complete the quest and not part of the route.</p><div class="packlist">${extra.html}</div>` : ''}${viewLack([...p.lack, ...extra.lack, ...figs.lack])}${viewMates(p)}</div>${legend(p)}</section>
     <button class="sidebtn" data-a="side" aria-expanded="${side}" title="${side ? 'Hide the quest menu' : 'Show the quest menu'}">${side ? '›' : `<span>‹ Quests (${p.picks.length + p.rest.length})</span>`}</button>
     <aside class="side" data-m="${key}" ${side ? '' : 'hidden'}>
-      <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['kappa', 'Kappa']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span><label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label>${G.viewFigs(p, key, way, gs)}</div>
+      <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['prestige', 'Prestige']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span>${viewAim()}<label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label>${G.viewFigs(p, key, way, gs)}</div>
       <div class="panel"><h2>Route</h2>${sort(p.picks).map(card).join('') || '<p class="dim">No quest progresses here right now.</p>'}</div>
       ${p.rest.length ? `<div class="panel"><h2>Optional route</h2><p class="small dim">If you have time left, before you go to the exit.</p>${sort(p.rest).map(card).join('')}</div>` : ''}
       ${exitBox(p)}${skipBox()}

@@ -13,6 +13,9 @@ const FIX = {
   '675c1cf4a757ddd00404f0a6': { maps: ['customs'] }, // Work Smarter
   '61a61c085d06a344766f3a29': { maps: ['lighthouse', 'ground-zero', 'reserve', 'shoreline', 'streets-of-tarkov'] }, // Counteraction: Reserve fehlt
   '64f5deac39e45b527a7c4235': { maps: ['streets-of-tarkov', 'shoreline', 'ground-zero'], say: [['20 PMCs', '10 PMCs'], ['Lighthouse, Customs, or Reserve', 'Streets of Tarkov, Shoreline, or Ground Zero']] }, // Job for a Patriot
+  '684812156189183883f13947': { maps: ['the-lab', 'reserve'] }, // New Beginning 3: Raider
+  '68481a8eda10b760b3b1a73f': { maps: ['lighthouse'] }, // New Beginning 4: Rogues
+  '6848100b00afffa81f09e36b': { maps: ['the-lab'] }, '68481881f43abfdda205836f': { maps: ['the-lab'] }, '68483a05801f8d9e40ac05b1': { maps: ['streets-of-tarkov'] }, // Uebergaenge zaehlen nur dort, wo sie beginnen
   '5979ef7986f77431307dc514': { keysOf: '5979ef4586f77431307dc513' }, // Golden Swag: beide Ziele in Zimmer 303
 };
 /** Was ein Ausgang ausser dem in den Daten genannten Preis verlangt (Wiki): items je Gruppe eines, note als Hinweis. Schluessel ist der interne Name. */
@@ -76,7 +79,7 @@ export function buildModel(raw, text, mapsRaw) {
       dialogue: (t.otherRequirements || []).filter(Boolean).filter(r => r.type === 'dialogue').flatMap(r => r.traders || []),
       // Versteckte Zaehler des Spiels; ihr Stand steht in keiner Quelle und wird aus angenommenen Quests abgeleitet.
       gates: (t.otherRequirements || []).filter(r => r && r.type === 'globalVariable' && r.compareMethod === '>=').map(r => ({ id: r.variableId, v: r.value })),
-      restartable: !!t.restartable, slug: t.normalizedName || '', lk: !!t.lightkeeperRequired, fail: t.failureOutcome || {}, img: t.taskImageLink || null,
+      restartable: !!t.restartable, prestige: t.needPrestige ?? (t.requiredPrestige ? Object.values(raw.prestige || {}).find(p => p.id === t.requiredPrestige)?.prestigeLevel ?? null : t.normalizedName === 'new-beginning' ? 0 : null), slug: t.normalizedName || '', lk: !!t.lightkeeperRequired, fail: t.failureOutcome || {}, img: t.taskImageLink || null,
       failOn: (t.failConditions || []).filter(f => f.type === 'taskStatus').map(f => ({ id: f.task, status: f.status || ['complete'] })),
       keys: {}, objectives: [], start: t.startRewards || {}, finish: t.finishRewards || {},
     };
@@ -247,6 +250,8 @@ export function deriveStatus(model, base, prof, now = Date.now()) {
     if (b && b.s !== 'open') { out[q.id] = { s: b.s, src: b.src, why: [] }; continue; }
     if (b?.avail) { out[q.id] = { s: 'available', src: 'confirmed', why: [] }; continue; }
     if (q.faction !== 'Any' && prof.faction && q.faction.toUpperCase() !== prof.faction.toUpperCase()) { out[q.id] = { s: 'hidden', why: [] }; continue; }
+    // Prestige-Quests bietet das Spiel nur im passenden Durchlauf an.
+    if (q.prestige != null && prof.prestige != null && q.prestige !== prof.prestige) { out[q.id] = { s: 'hidden', why: [] }; continue; }
     const why = [];
     for (const r of q.reqs) {
       if (!model.quests[r.id]) continue;
@@ -259,7 +264,7 @@ export function deriveStatus(model, base, prof, now = Date.now()) {
     }
     if (q.gates.some(g => (prof.gates?.[g.id] || 0) < g.v)) why.push({ k: 'gate', id: q.trader });
     // Ohne jede Angabe zur Freischaltung laesst sich mitten im Durchlauf nicht sagen, ob die Quest schon angeboten wird.
-    if (!why.length && prof.advanced && !q.reqs.length && !q.traderReqs.length && !q.gates.length) why.push({ k: 'unknown' });
+    if (!why.length && prof.advanced && q.prestige == null && !q.reqs.length && !q.traderReqs.length && !q.gates.length) why.push({ k: 'unknown' });
     if (!why.length && q.delay) {
       const last = Math.max(0, ...q.reqs.map(r => (base[r.id] || {}).t || 0));
       if (last && last + q.delay * 1000 > now) why.push({ k: 'delay', t: last + q.delay * 1000 });
@@ -280,8 +285,17 @@ function openDescendants(model, id, st) {
   return s.size;
 }
 
-/** Wert je Quest nach Zielsetzung. goal: unlock | xp | kappa */
-export function questValues(model, st, goal, pins = []) {
+/** Was das naechste Prestige verlangt: { v, set: noetige Quests samt Vorgaengern, conditions, level, short: Level fehlt noch }. Am Ende der Leiter null. */
+export function prestigeAim(model, prestiges, v, level) {
+  const p = (prestiges || []).find(x => x.prestigeLevel === v + 1); if (!p) return null;
+  const ids = p.conditions.filter(c => c.type === 'taskStatus').map(c => c.task), need = p.conditions.find(c => c.type === 'playerLevel')?.playerLevel || 0;
+
+  return { v: v + 1, conditions: p.conditions, level: need, short: level < need, set: ancestors(model, ids) };
+}
+/** Wert je Quest nach Zielsetzung. goal: unlock | xp | prestige; aim: Ergebnis von prestigeAim.
+ *  Prestige: noetige Quests zuerst; solange das Level fehlt, zaehlt beim Rest die Erfahrung. */
+export function questValues(model, st, goal, pins = [], aim = null) {
+  const toAim = goal === 'prestige' && aim, xp = goal === 'xp' || (toAim && aim.short);
   const kappa = ancestors(model, Object.values(model.quests).filter(q => q.kappa).map(q => q.id));
   const pinned = ancestors(model, pins);
   const v = {};
@@ -289,8 +303,8 @@ export function questValues(model, st, goal, pins = []) {
     const s = st[q.id].s;
     if (s !== 'active' && s !== 'available') continue;
     const unlocks = openDescendants(model, q.id, st);
-    let x = 1 + (goal === 'xp' ? 0.25 : 0.8) * Math.log2(1 + unlocks) + (goal === 'xp' ? q.xp / 8000 : Math.min(1, q.xp / 30000));
-    if (goal === 'kappa') x *= kappa.has(q.id) ? 2.5 : 0.5;
+    let x = 1 + (xp ? 0.25 : 0.8) * Math.log2(1 + unlocks) + (xp ? q.xp / 8000 : Math.min(1, q.xp / 30000));
+    if (toAim) x *= aim.set.has(q.id) ? 4 : aim.short ? 1 : 0.05;
     if (pinned.has(q.id)) x *= 3;
     if (s === 'available') x *= 0.85; // muss erst angenommen werden
     v[q.id] = { value: x, unlocks, pinned: pinned.has(q.id), kappa: kappa.has(q.id) };
@@ -551,7 +565,7 @@ export function planSeries(ctx, base, prof, goal, pins, keys, n) {
   let st = ctx.st;
   for (let i = 0; i < n; i++) {
     // Auswahl fuer den naechsten Raid (Ausgang, ausgelassene Quests) gilt nur fuer den ersten; dauerhaft ausgeblendete fehlen immer.
-    const values = i || !ctx.values ? questValues(model, st, goal, pins) : ctx.values; if (i) for (const id of ctx.omit || []) delete values[id];
+    const values = i || !ctx.values ? questValues(model, st, goal, pins, ctx.aim) : ctx.values; if (i) for (const id of ctx.omit || []) delete values[id];
     const top = rankMaps({ ...ctx, st, prog, values, mates, exit: i ? null : ctx.exit }, keys)[0];
     if (!top || !top.score) break;
     const done = [];

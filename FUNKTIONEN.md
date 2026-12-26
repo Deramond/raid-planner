@@ -36,6 +36,7 @@ Zusätzlich, ohne Gegenstück bei TarkovTracker: Kartenempfehlung mit Punktzahl,
 
 Nur für einen Raid: Quests auslassen ("Not this raid") und den Ausgang wählen, wenn Quests verschiedene verlangen. Beides endet mit dem nächsten Raid.
 
+Ziel „Prestige“ im Quest-Menü (ersetzt „Kappa“): Quests, die das nächste Prestige verlangt, samt ihren Vorgängern zählen vierfach; solange das nötige Level fehlt, zählt bei den übrigen die Erfahrung, danach zählen sie fast nichts mehr. Darunter steht, was für das nächste Prestige noch offen ist. Die Prestige-Quest „New Beginning“ und die Story-Bedingungen, die tarkov.dev für PvE nicht liefert, stehen in `web/prestige.js`; die Ziele für Prestige 5 und 6 stammen aus nur einer Quelle.
 Benötigte Items sind abwählbar: Route und Kartenwertung lassen dann weg, was sie braucht. Gilt, bis das Item wieder angehakt wird.
 
 Items der Mitspieler sind einblendbar (Waffen, Ausrüstung, Schlüssel, Quest-Items je Karte, auch für Quests, die überall gehen).

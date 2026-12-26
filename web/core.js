@@ -2,6 +2,7 @@
 import * as L from './logic.js';
 import * as P from './progress.js';
 import { api } from './api.js';
+import { withPrestige } from './prestige.js';
 import { MAPS, presetToMap } from './maps.js';
 
 export const MODES = { regular: 'PvP', pve: 'PvE', 'pvp-season': 'PvP Season' };
@@ -66,6 +67,7 @@ const EMPTY = JSON.stringify(S);
 export function replaceState(n) {
   // Staende aus der deutschen Fassung einmalig umstellen; alte Verlaufstexte ersetzt openModel.
   if (n.ui !== 'en') { n = { ...n, ui: 'en', lang: !n.lang || n.lang === 'de' ? 'en' : n.lang }; for (const j of Object.values(n.journal || {})) for (const e of j) e.old = 1; }
+  if (n.goal === 'kappa') n = { ...n, goal: 'prestige' }; // frueherer Modus
   const e = JSON.parse(EMPTY); for (const k in S) if (!(k in e)) delete S[k];
   for (const k in e) { const v = n[k]; S[k] = v === undefined || (e[k] && typeof e[k] === 'object' && (typeof v !== 'object' || v === null || Array.isArray(v) !== Array.isArray(e[k]))) ? e[k] : v; }
 }
@@ -93,13 +95,13 @@ export async function loadModel(m, force) {
   const id = m + S.lang; if (models[id] && !force) return models[id];
   const q = force ? '?force=1' : '', f = n => get(`/api/data/${m}/${n}${q}`), g = n => get(`/api/data/regular/${n}${q}`, true), tr = m === 'pvp-season' ? 'regular' : m;
   const [tasks, tl, te, maps, ml, traders, trl, il, hd, hl, crafts, barters] = await Promise.all([f('tasks'), get(`/api/data/${m}/tasks_${S.lang}${q}`, true), get(`/api/data/${m}/tasks_en${q}`, true), f('maps'), g('maps_' + S.lang), f('traders'), g('traders_' + S.lang), g('items_' + S.lang), f('hideout'), g('hideout_' + S.lang), get(`/api/data/${m}/crafts${q}`, true), get(`/api/data/${tr}/barters${q}`, true)]);
-  const t1 = tl?.data || {}, t2 = te?.data || {}, text = (k, d) => t1[k] || t2[k] || d;
-  const M = L.buildModel(tasks.data, text, maps.data); M.text = text;
+  const { raw, text: t3 } = withPrestige(tasks.data, m, maps.data), t1 = tl?.data || {}, t2 = te?.data || {}, text = (k, d) => t1[k] || t2[k] || t3[k] || d;
+  const M = L.buildModel(raw, text, maps.data); M.text = text;
   M.mapText = n => ml?.data?.[n] || n; M.exitName = M.mapText;
   M.trader = {}; for (const t of Object.values(traders.data.traders || traders.data)) if (t && t.id) M.trader[t.id] = { id: t.id, key: t.normalizedName, name: trl?.data?.[t.id + ' Nickname'] || t.normalizedName, levels: (t.levels || []).length, tiers: t.levels || [], img: t.imageLink, reset: t.resetTime };
   M.names = il?.data || {}; M.item = i => M.names[i + ' Name'] || 'Unknown item ' + i.slice(-6); M.skill = s => M.names[s] || s;
   M.hideout = P.buildHideout(hd.data, (k, d) => hl?.data?.[k] || d);
-  M.prestige = Object.values(tasks.data.prestige || {}).sort((a, b) => a.prestigeLevel - b.prestigeLevel);
+  M.prestige = Object.values(raw.prestige || {}).sort((a, b) => a.prestigeLevel - b.prestigeLevel);
   M.achievements = Object.values(tasks.data.achievements || {});
   M.crafts = crafts?.data || []; M.barters = barters?.data || []; M.craft = P.craftIndex(M.crafts);
   const lkTrader = Object.values(M.trader).find(t => t.key === 'lightkeeper')?.id, all = Object.values(M.quests);
@@ -171,18 +173,18 @@ export function compute() {
   const prestige = P.prestigeLevel(S.prestige[md], pt, M.prestige.length || 6);
   const prof = { level, traders, faction: fac, gates: inf.gates, rep, skills, edition: S.edition, prestige: prestige.v, gateTraders: pref('gateTraders'), advanced: Object.values(base).filter(b => b.s === 'done').length >= 10 };
   const prog = { ...per('prog') }; for (const [i, n] of Object.entries(L.autoProgress(M, base, prof, ev, run))) prog[i] = Math.max(prog[i] || 0, n);
-  const st = L.deriveStatus(M, base, prof), values = L.questValues(M, st, S.goal, per('pins', []));
+  const st = L.deriveStatus(M, base, prof), aim = L.prestigeAim(M, M.prestige, prestige.v, level), values = L.questValues(M, st, S.goal, per('pins', []), aim);
   // Auswahl nur fuer einen Raid: gilt, bis nach ihr ein Raid zu Ende geht.
   const next = nextRaid(), over = Math.max(0, ...logs.raids.filter(r => r.m === md).map(r => r.end || 0)); let old = false;
   for (const [l, at] of [[next.skip, x => x], [next.figs, x => x], [next.exit, x => x[1]]]) for (const k in l) if (at(l[k]) < over) { delete l[k]; old = true; } if (old) save();
   const hiddenQ = new Set(per('hiddenQ', []));
-  for (const id in values) if (hiddenQ.has(id) || next.skip[id] || (!S.available && st[id].s === 'available')) delete values[id];
+  for (const id in values) if (hiddenQ.has(id) || next.skip[id] || (!S.available && st[id].s === 'available' && !(S.goal === 'prestige' && M.quests[id].prestige != null))) delete values[id]; // die Annahme der Prestige-Quest ist in PvE nicht aus den Logs erkennbar
   const raids = logs.raids.filter(r => r.m === md).map(r => ({ ...r, key: presetToMap(r.p) }));
   const loads = raids.map(r => (r.start - r.load) / 60000).filter(x => x > 0 && x < 10).sort((a, b) => a - b);
   // Im Team rechnen alle mit denselben Werten, damit jeder dieselbe Reihenfolge der Karten sieht.
   const crew = S.room.code && S.room.plan !== false && S.room.quests ? squad.list.filter(m => m.on && m.q && m.mode === md) : [];
   const done = Object.values(base).filter(b => b.s === 'done').length, focus = S.room.focus, weights = crew.length ? L.teamWeights(focus, [{ id: S.room.id, done }, ...crew]) : {}, heavy = crew.map(m => ({ ...m, w: weights[m.id] }));
-  const ctx = { model: M, st, prog, values, mates: heavy, without: new Set(Object.keys(per('without'))), omit: hiddenQ, exit: Object.fromEntries(Object.entries(next.exit).map(([k, x]) => [k, x[0]])), weight: weights[S.room.id] ?? 1, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
+  const ctx = { model: M, st, prog, values, aim, mates: heavy, without: new Set(Object.keys(per('without'))), omit: hiddenQ, exit: Object.fromEntries(Object.entries(next.exit).map(([k, x]) => [k, x[0]])), weight: weights[S.room.id] ?? 1, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
   const last = raids[raids.length - 1], live = last && !last.end && Date.now() - last.start < 55 * 60000 ? last : null;
   // Nur Screenshots aus dem laufenden Raid zaehlen, sonst laege der Punkt auf der falschen Karte.
   const trail = live ? shots.shots.filter(s => s.t >= live.load).map(L.parseShot) : [], me = trail[trail.length - 1] || null;
