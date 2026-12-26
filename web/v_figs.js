@@ -66,15 +66,15 @@ function types(key) {
 }
 /** Bereich unter der Karte: Haken, Umfang, Auswahl der Figuren, Liste der Orte. */
 export function viewFigs(p, key, way, gs) {
-  const on = mpref('figs'), all = spotsOf(key), head = `<label class="row"><input type="checkbox" data-a="mprefc" data-k="figs" ${on ? 'checked' : ''}><span><b>Add figurine route</b><span class="small dim block">${all.length ? `Works the ${many(all.length, 'known Tarko figurine spot', 'known Tarko figurine spots')} of this map into your route.` : 'No fixed figurine spots are known for this map yet.'}</span></span></label>`;
-  if (!on || !all.length) return `<div class="panel figs">${head}</div>`;
+  const on = mpref('figs'), all = spotsOf(key), head = `<label class="small" title="Works the known Tarko figurine spots of this map into your route"><input type="checkbox" data-a="mprefc" data-k="figs" ${on ? 'checked' : ''}> Add figurine route</label>`;
+  if (!on || !all.length) return `<div class="figs">${head}${on ? '<p class="small dim">No fixed figurine spots are known for this map yet.</p>' : ''}</div>`;
   const k = ALL.filter(wanted).length, list = gs.filter(g => g.kind === 'fig'), open = active(key), far = open.length - way.figs.length, none = chosen(key).filter(s => !s.p), done = all.filter(checked), total = Math.round(p.minutes + way.minutes), loot = CONTAINERS.every(c => mpref('loot').includes(c));
-  return `<div class="panel figs">${head}
+  return `<div class="figs">${head}<div class="panel">
     <p class="small figsum"><b>${many(way.figs.length, 'spot', 'spots')}</b> on the route, +${num(Math.round(way.extra))} m, ≈ +${Math.round(way.minutes)} min${total > D.M.info[key].minutes ? `<span class="mark-warn block">≈ ${total} min in total, longer than the raid (${D.M.info[key].minutes} min). Pick fewer figurines or a shorter detour.</span>` : ''}${far ? `<span class="dim block">${many(far, 'spot is', 'spots are')} too far off your route.</span>` : ''}</p>
     <div class="filters"><label>Detour per spot <select data-a="mpref" data-k="figMax">${opt(0, 'Any, take all spots', mpref('figMax'))}${opt(50, 'Up to 50 m', mpref('figMax'))}${opt(150, 'Up to 150 m', mpref('figMax'))}${opt(400, 'Up to 400 m', mpref('figMax'))}</select></label>${done.length ? `<button data-a="fback">Bring back ${many(done.length, 'checked spot', 'checked spots')}</button>` : ''}</div>
     <details data-key="figtypes"><summary>Which figurines: ${k === ALL.length ? `all ${k}` : `${k} of ${ALL.length}`}</summary>${types(key)}</details>
     ${list.length || none.length ? `<details data-key="figlist"><summary>Spots in walking order (${way.figs.length}${list.length < way.figs.length ? ` in ${many(list.length, 'place', 'places')}` : ''})</summary>${list.map(placeRow).join('')}${none.length ? `<p class="small dim psub">Described in the wiki, but not located on the map</p>${none.map(s => row(s)).join('')}` : ''}</details>` : ''}
-    <p class="small dim">Which figurine lies there, if any, is random. Most can also be in dead Scavs, plastic suitcases and duffle bags. <button class="link" data-a="fcont">${loot ? 'Hide' : 'Show'} these containers on the map</button></p></div>`;
+    <p class="small dim">Which figurine lies there, if any, is random. Most can also be in dead Scavs, plastic suitcases and duffle bags. <button class="link" data-a="fcont">${loot ? 'Hide' : 'Show'} these containers on the map</button></p></div></div>`;
 }
 
 const shotGrid = (s, l) => `<div class="figshots">${l.map(([f, i], j) => `<button data-a="fshot" data-f="${esc(s.id)}" data-i="${j}" class="${f && !wanted(f) ? 'faint' : ''}" title="Enlarge"><img loading="lazy" referrerpolicy="no-referrer" alt="${esc(f ? nameOf(f) + ' figurine at this spot' : 'Overview map')}" src="${esc(imgUrl(i, 320))}"><span>${esc(f ? nameOf(f) : 'Overview map')}</span></button>`).join('')}</div>`;

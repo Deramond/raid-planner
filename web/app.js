@@ -42,8 +42,11 @@ function render() {
   status();
   const f = document.activeElement, a = f?.dataset?.a, keep = a && $('#view').contains(f) ? { a, id: f.id, k: { ...f.dataset }, s: f.type === 'search' ? [f.selectionStart, f.selectionEnd] : null } : null;
   const y = scrollY, open = {}; for (const d of document.querySelectorAll('#view details[data-key]')) open[d.dataset.key] = d.open;
+  const side = $('#view .side'), at = side && [side.dataset.m, side.scrollTop];
   Quests.before(); $('#view').innerHTML = VIEWS[ui.tab]();
   document.querySelectorAll('#view details[data-key]').forEach(d => { if (d.dataset.key in open) d.open = open[d.dataset.key]; });
+  // Das Quest-Menue scrollt fuer sich; auf derselben Karte bleibt es stehen.
+  const now = $('#view .side'); if (at && now?.dataset.m === at[0]) now.scrollTop = at[1];
   if (ui.tab === 'raid') Raid.mount(); if (ui.tab === 'quests') Quests.mount(); if (ui.tab === 'settings') Settings.mount();
   if (keep) { const e = [...document.querySelectorAll(`#view [data-a="${keep.a}"]`)].find(x => Object.keys(keep.k).every(k => x.dataset[k] === keep.k[k])); if (e) { e.focus({ preventScroll: true }); if (keep.s) e.setSelectionRange(...keep.s); } }
   if (ui.scroll) { document.getElementById(ui.scroll)?.scrollIntoView({ block: 'center' }); ui.scroll = null; } else if (!ui.jump) scrollTo(0, y); ui.jump = false;
