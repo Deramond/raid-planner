@@ -115,8 +115,8 @@ export function view() {
   <div class="rhead"><h1>${esc(MAPS[key].name)}</h1><span class="tag ${D.live?.key === key ? 'ok' : isBest ? 'warn' : ''}">${D.live?.key === key ? 'You are in this raid' : isBest ? 'Best choice now' : 'Selected map'}</span>
     <span class="small dim">In game <span id="clock">${clock.join(' or ')}</span> · ${info.minutes} min${info.players ? ` · ${esc(info.players)} players` : ''}${goon && Date.now() - goon < 6048e5 ? ` · Goons last seen ${when(goon)}` : ''}${srv ? ` · Server ${esc(S.prefs.privacy ? srv.split('-')[0] : srv.split(' ')[0])}` : ''}</span>
     <span class="facts"><span><b>${p.picks.length}</b> quests${theirs ? ` (${theirs} of teammates)` : ''}${p.rest.length ? ` + ${p.rest.length} optional` : ''}</span><span><b>${p.finishes.length}</b> completable</span><span><b>≈ ${Math.round(p.minutes + way.minutes)}</b> min</span><span><b>${num(Math.round(p.route.meters + way.extra))}</b> m</span>${way.figs.length ? `<span><b>${way.figs.length}</b> figurine spots</span>` : ''}</span></div>
-  <div class="plan ${side ? '' : 'wide'}">
-    <section>${viewMe(p, key)}<div class="map" id="map" ${mpref('tall') ? `style="height:${mpref('tall')}px"` : ''}></div>${G.viewFigs(p, key, way, gs)}<div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, { ...pack, keys: pack.keys.map(x => ({ ...x, later: twice.get(x.id) })) }) || '<p class="dim">Nothing special needed.</p>'}</div>${figKeys.length ? `<h3 class="dim">For the figurine route</h3><div class="packlist">${figKeys.map(x => box(x.id, 1, esc(D.M.item(x.id)), 'Key for ' + esc(x.spots.join('; ')))).join('')}</div>` : ''}${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${extra.html ? `<h3 class="dim">Optional objectives</h3><p class="small dim">Not needed to complete the quest and not part of the route.</p><div class="packlist">${extra.html}</div>` : ''}${viewLack([...p.lack, ...extra.lack, ...figs.lack])}${viewMates(p)}</div>${legend(p)}</section>
+  <div class="plan ${side ? '' : 'wide'}" ${mpref('tall') ? `style="--mh:${mpref('tall')}px"` : ''}>
+    <section>${viewMe(p, key)}<div class="map" id="map"></div><div class="mapsize" id="mapsize" role="separator" aria-orientation="horizontal" aria-label="Map height" aria-valuemin="${TALL[0]}" aria-valuemax="${TALL[1]}" tabindex="0" title="Drag to resize the map, double-click for the default size"></div>${G.viewFigs(p, key, way, gs)}<div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, { ...pack, keys: pack.keys.map(x => ({ ...x, later: twice.get(x.id) })) }) || '<p class="dim">Nothing special needed.</p>'}</div>${figKeys.length ? `<h3 class="dim">For the figurine route</h3><div class="packlist">${figKeys.map(x => box(x.id, 1, esc(D.M.item(x.id)), 'Key for ' + esc(x.spots.join('; ')))).join('')}</div>` : ''}${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${extra.html ? `<h3 class="dim">Optional objectives</h3><p class="small dim">Not needed to complete the quest and not part of the route.</p><div class="packlist">${extra.html}</div>` : ''}${viewLack([...p.lack, ...extra.lack, ...figs.lack])}${viewMates(p)}</div>${legend(p)}</section>
     <button class="sidebtn" data-a="side" aria-expanded="${side}" title="${side ? 'Hide the quest menu' : 'Show the quest menu'}">${side ? '›' : `<span>‹ Quests (${p.picks.length + p.rest.length})</span>`}</button>
     <aside class="side" ${side ? '' : 'hidden'}>
       <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['kappa', 'Kappa']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span><label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label></div>
@@ -214,8 +214,34 @@ function viewPack(p, k, optional) {
   return h;
 }
 
+/** Balken unter der Karte: ziehen, Pfeiltasten oder Doppelklick (Standardhoehe). */
+const TALL = [360, 3000];
+let sizing = null;
+function setTall(h) {
+  S.map.tall = h && Math.round(Math.min(TALL[1], Math.max(TALL[0], h))); const plan = $('.plan'), bar = $('#mapsize'); if (!plan) return;
+  if (h) plan.style.setProperty('--mh', S.map.tall + 'px'); else plan.style.removeProperty('--mh'); bar?.setAttribute('aria-valuenow', Math.round($('#map').offsetHeight));
+}
+function mountSize(el) {
+  const bar = $('#mapsize'); if (!bar) return; bar.setAttribute('aria-valuenow', Math.round(el.offsetHeight)); bar.classList.toggle('on', !!sizing);
+  bar.ondblclick = () => { setTall(0); save(); };
+  bar.onkeydown = e => { const d = { ArrowDown: 40, ArrowUp: -40 }[e.key]; if (d) setTall(el.offsetHeight + d); else if (e.key === 'Home') setTall(0); else return; e.preventDefault(); save(); };
+  bar.onpointerdown = e => {
+    if (e.button || sizing) return; e.preventDefault(); bar.focus({ preventScroll: true });
+    // Die Seite kann waehrend des Ziehens neu gezeichnet werden, deshalb haengt nichts am Balken selbst.
+    const me = sizing = { id: e.pointerId, y: e.clientY, off: e.clientY - el.getBoundingClientRect().bottom, moved: false }, stop = new AbortController(), on = (n, f) => addEventListener(n, f, { signal: stop.signal }); bar.classList.add('on');
+    const tick = () => {
+      if (sizing !== me) return; const map = $('#map'); if (!map) return end();
+      if (me.moved) { const edge = innerHeight - 30; if (me.y > edge && map.offsetHeight < TALL[1]) scrollBy(0, Math.min(24, me.y - edge)); setTall(me.y - me.off - map.getBoundingClientRect().top); }
+      requestAnimationFrame(tick);
+    };
+    const end = () => { if (sizing !== me) return; sizing = null; stop.abort(); $('#mapsize')?.classList.remove('on'); if (me.moved) save(); };
+    on('pointermove', x => { if (x.pointerId !== me.id) return; if (Math.abs(x.clientY - me.y) > 2) me.moved = true; if (me.moved) me.y = x.clientY; });
+    on('pointerup', x => { if (x.pointerId === me.id) end(); }); on('pointercancel', x => { if (x.pointerId === me.id) end(); }); on('blur', end); requestAnimationFrame(tick);
+  };
+}
+
 export function mount() {
-  const el = $('#map'); if (!el) return; G.mixed();
+  const el = $('#map'); if (!el) return; G.mixed(); mountSize(el);
   const key = raidKey(), p = planOf(key), prefs = mapPrefs(), mates = [], live = D.live?.key === key;
   if (prefs.team) for (const t of teamList()) if (!D.crew.includes(t)) for (const id of t.active) { const q = D.M.quests[id]; if (q) for (const o of q.objectives) if (o.points[key] && !(t.prog?.[o.id] >= o.count)) mates.push({ p: o.points[key][0], title: `${t.name}: ${q.name}: ${o.text}`, color: '#8fd18c' }); }
   // Die Vorschau bleibt beim Abhaken offen und schliesst, wenn die Quest fertig ist oder die Karte wechselt.
