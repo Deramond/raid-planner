@@ -1,6 +1,7 @@
 // Zoombare Karte: Route, Ziele, Etagen, zuschaltbare Ebenen, eigene Position.
 import { MAPS, project } from './maps.js';
 import { FLOORS } from './floors.js';
+import { BTR } from './btr.js';
 import { api } from './api.js';
 import { floorOf } from './progress.js';
 import { exitNeeds } from './logic.js';
@@ -33,7 +34,7 @@ const FLOORNAME = { '2nd Floor': '2nd floor', '3rd Floor': '3rd floor', '4th Flo
 export const LAYERS = {
   pmc: ['PMC extracts', '#8fd18c'], shared: ['Shared PMC and Scav extracts', '#c9b458'], scav: ['Scav extracts', '#c9a27a'], transit: ['Transits to other maps', '#b79be0'],
   spawnPmc: ['PMC spawns', '#7fb0c9'], spawnScav: ['Scav spawns', '#a08a6a'], boss: ['Boss areas with chance', '#e0705f'],
-  locks: ['Locked doors', '#d8c15a'], switches: ['Switches', '#9ad0c0'], guns: ['Stationary weapons', '#b0b4b8'], hazards: ['Mines and snipers', '#e0705f'], btr: ['BTR stops', '#8fb7e8'],
+  locks: ['Locked doors', '#d8c15a'], switches: ['Switches', '#9ad0c0'], guns: ['Stationary weapons', '#b0b4b8'], hazards: ['Mines and snipers', '#e0705f'], btr: ['BTR path and stops', '#ff7ac8'],
 };
 /** Beute-Gruppen: Name, Zeichen, Farbe, Behaelterarten. */
 export const LOOT = {
@@ -78,10 +79,10 @@ export function spread(ps, d) {
 export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop = null, popHtml, onPop, me = null, trail = [], friends = [], notes = [] }) {
   const m = MAPS[key], S = 10; // 1 Karteneinheit = 10 px in der Ebene
   const mem = memory[key] ||= { floor: null, view: null, follow: false, shot: 0 };
-  const floors = floorsOf(key), on = k => !!prefs.layers[k];
+  const floors = floorsOf(key), on = k => !!prefs.layers[k], btr = BTR[key], btrStops = info.btr.length ? info.btr : btr?.stops || [];
   const [a, b] = m.bounds.map(p => project(key, p[0], p[1]));
   const box = { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) };
-  el.innerHTML = '<div class="layer"></div><svg class="route" aria-hidden="true"><g class="zones"></g><polyline class="path" fill="none" stroke="#e58a3c" stroke-width="2.5" stroke-dasharray="7 5"/><polyline class="opt" fill="none" stroke="#69b4d8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/><g class="ftrails"></g><polyline class="trail" fill="none" stroke="#7fd0f0" stroke-width="2" stroke-opacity=".65"/><g class="leads"></g></svg><div class="pts"></div><div class="qpop" role="dialog" aria-label="Quest preview" hidden></div><div class="tip" hidden></div><div class="maptools"></div><div class="keyline"></div><div class="credit"></div><div class="coords" hidden></div>';
+  el.innerHTML = '<div class="layer"></div><svg class="route" aria-hidden="true"><g class="btr"></g><g class="zones"></g><polyline class="path" fill="none" stroke="#e58a3c" stroke-width="2.5" stroke-dasharray="7 5"/><polyline class="opt" fill="none" stroke="#69b4d8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/><g class="ftrails"></g><polyline class="trail" fill="none" stroke="#7fd0f0" stroke-width="2" stroke-opacity=".65"/><g class="leads"></g></svg><div class="pts"></div><div class="qpop" role="dialog" aria-label="Quest preview" hidden></div><div class="tip" hidden></div><div class="maptools"></div><div class="keyline"></div><div class="credit"></div><div class="coords" hidden></div>';
   el.tabIndex = 0; el.setAttribute('role', 'group'); el.setAttribute('aria-label', `Map of ${m.name}. Arrow keys pan, plus and minus zoom, 0 shows everything.`);
   const $ = s => el.querySelector(s), layer = $('.layer'), line = $('.path'), past = $('.trail'), pts = $('.pts'), tip = $('.tip'), tools = $('.maptools'), zones = $('.zones'), leads = $('.leads'), popEl = $('.qpop'), coords = $('.coords');
   $('.credit').textContent = 'Map: tarkov.dev' + (m.svg ? ' / Shebuka' : '');
@@ -122,7 +123,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     if (on('locks')) for (const l of info.locks) mark('locks', l.position, '', 'Key: ' + M.item(l.key) + (l.needsPower ? ' (needs power)' : ''));
     if (on('switches')) for (const s of info.switches) mark('switches', s.position, 'Switch', 'Switch');
     if (on('guns')) for (const g of info.guns) mark('guns', g.position, 'MG/AGS', 'Stationary weapon: ' + M.item(g.stationaryWeapon));
-    if (on('btr')) for (const x of info.btr) mark('btr', x, M.mapText(x.name), 'BTR: ' + M.mapText(x.name));
+    if (on('btr')) for (const x of btrStops) mark('btr', x, M.mapText(x.name), 'BTR stop: ' + M.mapText(x.name) + (info.btr.length ? '' : ' (approximate location)'));
     if (prefs.loot.length) for (const l of info.loot) { const kind = M.lootKind[l.lootContainer], x = LOOTOF[kind]; if (x && l.position && prefs.loot.includes(kind)) add('loot', l.position, x.sign, x.n, 'span', x.color); }
     for (const n of notes) add('pin story', n.p, '✦', n.title, 'button');
     for (const o of others) add('pin other', o.p, '', o.title, 'button', o.color);
@@ -166,13 +167,16 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     if (you) { const [x, y] = at(me); you.style.left = x + 'px'; you.style.top = y + 'px'; }
     for (const { n, f } of crew) { const [x, y] = at(f.me); n.style.left = x + 'px'; n.style.top = y + 'px'; }
     $('.ftrails').innerHTML = crew.map(({ f }) => `<polyline fill="none" stroke="${f.color}" stroke-width="2" stroke-opacity=".6" points="${f.trail.map(p => at(p).join()).join(' ')}"/>`).join('');
+    // Alle Strecken, die der BTR nehmen kann: dunkler Rand, damit die Linie auf den Strassen lesbar bleibt.
+    const ways = on('btr') && btr ? btr.paths.map(l => l.map(p => at(p).join()).join(' ')) : [];
+    $('.btr').innerHTML = [['#0a0d0e', 7, 0.55], [LAYERS.btr[1], 3.5, 0.9]].map(([c, w, o]) => `<g fill="none" stroke="${c}" stroke-width="${w}" opacity="${o}" stroke-linejoin="round" stroke-linecap="round">${ways.map(w => `<polyline points="${w}"/>`).join('')}</g>`).join('');
     past.setAttribute('points', trail.map(p => at(p).join()).join(' '));
     // Figuren-Fundorte liegen auf der Route.
     const along = (k, exit) => nodes.filter(n => n.g && (n.g.kind === k || (k === 'main' && n.g.kind === 'fig')) && (exit === undefined || !!n.g.exit === exit)).map(n => `${v.x + n.x * v.k},${v.y + n.y * v.k}`), start = me ? [at(me).join()] : [], main = [...start, ...along('main')], opt = along('rest', false), out = [...along('main', true), ...along('rest', true)];
     // Die optionale Route zweigt vor dem Ausgang ab und fuehrt am Ende dorthin.
     const side = opt.length ? [...[...start, ...along('main', false)].slice(-1), ...opt, ...out.slice(0, 1)] : along('rest', true).length ? [...main.slice(-1), ...along('rest', true).slice(0, 1)] : [];
     line.setAttribute('points', main.join(' ')); el.querySelector('.opt').setAttribute('points', side.join(' '));
-    el.querySelector('.keyline').innerHTML = (main.length ? '<span><i style="border-color:#e58a3c"></i>Route</span>' : '') + (side.length ? '<span><i style="border-color:#69b4d8;border-top-style:dotted"></i>Optional route</span>' : '') + (groups.some(g => g.kind === 'fig') ? '<span><b class="fkey"></b>Figurine spot</span>' : '') + (groups.some(g => g.kind === 'kill') ? `<span class="kkey">${GUN}Fight in this area</span>` : '');
+    el.querySelector('.keyline').innerHTML = (main.length ? '<span><i style="border-color:#e58a3c"></i>Route</span>' : '') + (side.length ? '<span><i style="border-color:#69b4d8;border-top-style:dotted"></i>Optional route</span>' : '') + (ways.length ? `<span title="All roads the BTR can take. Which route it drives differs per raid."><i style="border-color:${LAYERS.btr[1]};border-top-style:solid"></i>Possible BTR path${btr.chance ? ` (${btr.chance})` : ''}</span>` : '') + (groups.some(g => g.kind === 'fig') ? '<span><b class="fkey"></b>Figurine spot</span>' : '') + (groups.some(g => g.kind === 'kill') ? `<span class="kkey">${GUN}Fight in this area</span>` : '');
     zones.innerHTML = seen().flatMap(g => g.areas.map(a => `<polygon class="area" points="${a.map(p => at(p).join()).join(' ')}" style="--c:${g.color || { rest: '#69b4d8', kill: '#ee7a66' }[g.kind] || '#f0a24a'}"/>`)).join('') + (on('hazards') ? info.hazards.filter(h => h.outline?.length).map(h => `<polygon points="${h.outline.map(p => at(p).join()).join(' ')}" fill="#e0705f" fill-opacity="${prefs.zone}" stroke="#e0705f" stroke-opacity=".6" ${h.hazardType === 'sniper' ? 'stroke-dasharray="4 3"' : ''}/>`).join('') : '');
     placePop();
   };
@@ -236,7 +240,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     if (!open) return;
     const d = document.createElement('div'); d.className = 'mapmenu';
     const box = (label, val, fn, c) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.checked = val; i.onchange = () => { fn(i.checked); build(); draw(true); }; l.append(i); if (c) { const s = document.createElement('i'); s.style.background = c; l.append(s); } l.append(label); d.append(l); };
-    for (const [k, [n, c]] of Object.entries(LAYERS)) box(n, on(k), x => { prefs.layers = { ...prefs.layers, [k]: x }; onPref('layers', prefs.layers); }, c);
+    for (const [k, [n, c]] of Object.entries(LAYERS)) if (k !== 'btr' || btr || btrStops.length) box(n, on(k), x => { prefs.layers = { ...prefs.layers, [k]: x }; onPref('layers', prefs.layers); }, c);
     for (const [k, n, c] of [['rest', 'Optional route', '#69b4d8'], ['story', 'Active story steps', '#c9a6e8'], ['start', 'Startable story chapters', '#c9a6e8']]) box(`${n} (${groups.filter(g => g.kind === k).length})`, prefs[k], x => { prefs[k] = x; if (!x && pop && (k === 'rest') === !!pop.q) openPop(null); onPref(k, x); }, c);
     lootMenu(d);
     box('Show names', prefs.names, x => { prefs.names = x; onPref('names', x); });

@@ -13,6 +13,7 @@ import { FIGS, FIGSPOTS, CLASSES } from './figurines.js';
 import { placesOf, spotsOf } from './v_figs.js';
 import { parseLogs, sessionTime, SHOT } from './logparse.js';
 import { withPrestige } from './prestige.js';
+import { BTR } from './btr.js';
 const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'OK    ' : 'FEHLER'} ${n} ${c ? '' : x}`);
 const map = (id, n) => ({ id, normalizedName: n, raidDuration: 40, bosses: [], extracts: [] });
 const T = (id, o = {}) => ({ id, trader: 't', minPlayerLevel: 1, factionName: 'Any', taskRequirements: [], traderRequirements: [], failConditions: [], objectives: [], experience: 0, ...o });
@@ -190,6 +191,12 @@ for (const mode of ['regular', 'pve']) {
     const car = qs.find(q => q.slug === 'information-source'), no = car.objectives.filter(o => o.type === 'extract' && o.maps.some(k => !o.toll[k])).map(o => o.text); ok(`${mode}: Items für Ausgänge mit Bedingung`, !bad.length && !no.length, [...bad, ...no].join(' | '));
     const q = qs.find(q => q.slug === 'cease-fire'), x = { model: M, st: { [q.id]: { s: 'active' } }, prog: {}, values: { [q.id]: { value: 1 } }, mode }, p = L.planRaid(x, 'streets-of-tarkov'), l = L.planRaid({ ...x, without: new Set(['6217726288ed9f0845317459']) }, 'streets-of-tarkov'), id = '6217726288ed9f0845317459';
     ok(`${mode}: Ausgang fällt ohne sein Item weg`, L.packList(p, {}).exit.some(t => t.id === id) && !l.exits.length && l.lack.some(t => t.item === id) && !L.packList(l, {}).exit.length, JSON.stringify(L.packList(p, {}).exit)); }
+  { const far = (p, q, r) => { const dx = r.x - q.x, dz = r.z - q.z, t = Math.max(0, Math.min(1, ((p.x - q.x) * dx + (p.z - q.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x - q.x - t * dx, p.z - q.z - t * dz); }, bad = [];
+    for (const k in BTR) { const stops = M.info[k].btr.length ? M.info[k].btr : BTR[k].stops, segs = BTR[k].paths.flatMap(l => l.slice(1).map((r, i) => [l[i], r])), [[ax, az], [bx, bz]] = MAPS[k].bounds;
+      for (const s of stops) { const d = Math.min(...segs.map(([q, r]) => far(s, q, r))); if (d > (/WTP Building 1/.test(s.name) ? 60 : 15)) bad.push(`${k} ${s.name} ${Math.round(d)}`); }
+      for (const p of BTR[k].paths.flat()) if (!Number.isFinite(p.z) || p.x < Math.min(ax, bx) || p.x > Math.max(ax, bx) || p.z < Math.min(az, bz) || p.z > Math.max(az, bz)) bad.push(`${k} ${p.x},${p.z}`);
+      for (const l of BTR[k].paths.slice(1)) if (!BTR[k].paths.some(o => o !== l && o.slice(1).some((r, i) => far(l[0], o[i], r) < 5))) bad.push(k + ' lose Linie'); }
+    ok(`${mode}: BTR-Weg führt über alle Haltepunkte`, Object.keys(M.info).every(k => !M.info[k].btr.length || BTR[k]) && !bad.length, bad.join(' | ')); }
   ok(`${mode}: alle Karten bekannt`, Object.keys(M.info).every(k => MAPS[k]), Object.keys(M.info).join());
   const kinds = new Set(Object.values(LOOT).flatMap(g => Object.keys(g[3]))), loot = Object.values(M.info).flatMap(i => i.loot), lost = loot.filter(l => !kinds.has(M.lootKind[l.lootContainer]));
   ok(`${mode}: alle Beute-Container zugeordnet (${loot.length})`, loot.length > 5000 && !lost.length, [...new Set(lost.map(l => M.lootKind[l.lootContainer] || l.lootContainer))].join());

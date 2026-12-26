@@ -9,7 +9,7 @@ Stand: 25.12.2026. Grundlage waren die Seiten, Menüs und Einstellungen von Tark
 | Übersicht | Fortschritt für Quests, Kappa, Leuchtturmwärter, Hideout, Story und Prestige; nächste Quests mit Begründung; Kappa-Prognose; Aktivität; Verlauf; Bild zum Teilen | Übersicht |
 | Quests | Status-Reiter, Filter nach Händler, Karte, Art und Schlüssel, Sortierung, gespeicherte Filter, Merken, Ausblenden, Links, vorherige und folgende Quests, Zähler zurücksetzen | Quests |
 | Quest-Graph | Je Händler, Kappa, Leuchtturmwärter oder einzelne Kette; zwei Richtungen, Zoom | Quests > Graph |
-| Karten | Etagen, PMC-, Scav- und gemeinsame Ausgänge, Übergänge, Startpunkte, Bosse mit Chance, verschlossene Türen, Schalter, Waffen, Gefahrenzonen, BTR, Beute-Container nach Art; Farben je Quest oder Zielart; nummerierte Orte aller Quests ohne Überlagerung, Zielgebiete als Fläche, Quest-Vorschau beim Klick; automatische Kartenwahl per Screenshot; Höhe über den Balken unter der Karte ziehbar (Doppelklick: Standard), Vollbild, Koordinaten, Tastatur | Nächster Raid |
+| Karten | Etagen, PMC-, Scav- und gemeinsame Ausgänge, Übergänge, Startpunkte, Bosse mit Chance, verschlossene Türen, Schalter, Waffen, Gefahrenzonen, BTR-Fahrweg mit Haltepunkten, Beute-Container nach Art; Farben je Quest oder Zielart; nummerierte Orte aller Quests ohne Überlagerung, Zielgebiete als Fläche, Quest-Vorschau beim Klick; automatische Kartenwahl per Screenshot; Höhe über den Balken unter der Karte ziehbar (Doppelklick: Standard), Vollbild, Koordinaten, Tastatur | Nächster Raid |
 | Story | 10 Kapitel mit Zielen, Bedingungen und Enden; ✦ führt zum Ort auf der Karte | Story |
 | Story-Marker | Violette ✦ nur für Schritte, die gerade dran sind; Umriss-✦ für Startorte noch nicht begonnener Kapitel (Filter „Startable story chapters“); Vorschau mit Hinweis | Next raid |
 | Story-Filter | Active: laufende Kapitel mit aktuellem Schritt; Can start: Kapitel, die sich beginnen lassen, mit Ort; All: alles | Story |
@@ -37,6 +37,7 @@ Zusätzlich, ohne Gegenstück bei TarkovTracker: Kartenempfehlung mit Punktzahl,
 Nur für einen Raid: Quests auslassen ("Not this raid") und den Ausgang wählen, wenn Quests verschiedene verlangen. Beides endet mit dem nächsten Raid.
 
 Ziel „Prestige“ im Quest-Menü (ersetzt „Kappa“): Quests, die das nächste Prestige verlangt, samt ihren Vorgängern zählen vierfach; solange das nötige Level fehlt, zählt bei den übrigen die Erfahrung, danach zählen sie fast nichts mehr. Darunter steht, was für das nächste Prestige noch offen ist. Die Prestige-Quest „New Beginning“ und die Story-Bedingungen, die tarkov.dev für PvE nicht liefert, stehen in `web/prestige.js`; die Ziele für Prestige 5 und 6 stammen aus nur einer Quelle.
+BTR-Fahrweg (Karte > Filter > „BTR path and stops“, Standard aus): alle Strecken, die der BTR auf Woods, Streets und Lighthouse nehmen kann; welche er fährt, wechselt je Raid. Die Linien stehen in `web/btr.js`: Routen nach TarkovQuestie, Verlauf auf den Straßen der Karte berechnet, Haltepunkte auf Lighthouse ungefähr.
 Benötigte Items sind abwählbar: Route und Kartenwertung lassen dann weg, was sie braucht. Gilt, bis das Item wieder angehakt wird.
 
 Items der Mitspieler sind einblendbar (Waffen, Ausrüstung, Schlüssel, Quest-Items je Karte, auch für Quests, die überall gehen).
