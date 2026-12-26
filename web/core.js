@@ -112,13 +112,16 @@ export async function loadModel(m, force) {
 let itemJob = {};
 export function loadItems(force) {
   const M = D.M, key = mode(); if (M.items && !force) return Promise.resolve(M.items); if (force) delete itemJob[key];
-  return itemJob[key] ||= get(`/api/data/${key}/items${force ? '?force=1' : ''}`).then(j => {
+  return itemJob[key] ||= api(`/api/data/${key}/items${force ? '?force=1' : ''}`).then(r => {
+    // x-stale: tarkov.dev war nicht erreichbar, es kam nur der alte Stand.
+    if (!r.ok || (force && M.items && r.headers.get('x-stale'))) throw new Error('items could not be loaded'); return r.json();
+  }).then(j => {
     const d = j.data, items = {};
     for (const i of Object.values(d.items)) {
       const best = (i.sellToTrader || []).reduce((a, b) => (b.priceRUB > (a?.priceRUB || 0) ? b : a), null);
       items[i.id] = { id: i.id, name: M.names[i.id + ' Name'] || i.normalizedName, short: M.names[i.id + ' ShortName'] || '', types: i.types || [], cat: (i.categories || [])[0], cats: i.categories || [], hb: (i.handbookCategories || [])[0], base: i.basePrice, avg: i.avg24hPrice || 0, low: i.lastLowPrice || 0, offers: i.lastOfferCount || 0, flea: i.minLevelForFlea || 0, slots: (i.width || 1) * (i.height || 1), wiki: i.wikiLink, buy: (i.buyFromTrader || []).map(b => ({ t: b.trader, p: b.priceRUB, l: b.minTraderLevel, q: b.taskUnlock })), sell: best ? { t: best.trader, p: best.priceRUB } : null, p: i.properties?.propertiesType === 'ItemPropertiesAmmo' || (i.types || []).includes('armorPlate') ? i.properties : null };
     }
-    M.itemsAt = Math.max(0, ...Object.values(d.items).map(i => (i.lastScan ? Date.parse(i.lastScan) || 0 : 0))) || Date.now();
+    M.itemsAt = Object.values(d.items).reduce((m, i) => Math.max(m, Date.parse(i.lastScan) || 0, Date.parse(i.updated) || 0), 0) || Date.now(); if (force) M.itemsChecked = Date.now();
     M.levels = d.playerLevels || []; M.skills = (d.skills || []).map(s => ({ id: s.id, img: s.imageLink, wiki: s.wikiLink })); M.flea = d.fleaMarket; M.materials = d.armorMaterials || {}; M.special = new Set(d.specialItems || []); M.cats = d.itemCategories || {};
     return M.items = items;
   }).catch(e => { delete itemJob[key]; throw e; });

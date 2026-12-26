@@ -488,7 +488,11 @@ namespace RaidPlaner
             {
                 string n = p.Substring(10);
                 if (!DataName.IsMatch(n)) { SendJson(x, 404, "{}"); return; }
-                Send(x, 200, Mime[".json"], Cached(n + ".json", "https://json.tarkov.dev/" + n, x.Request.QueryString["force"] == "1")); return;
+                bool force = x.Request.QueryString["force"] == "1";
+                byte[] b = Cached(n + ".json", "https://json.tarkov.dev/" + n, force);
+                // Trotz Nachfrage nur der alte Stand: tarkov.dev war nicht erreichbar.
+                if (force && DateTime.UtcNow - File.GetLastWriteTimeUtc(Path.Combine(data, "cache", (n + ".json").Replace('/', '_'))) > TimeSpan.FromMinutes(2)) x.Response.Headers["X-Stale"] = "1";
+                Send(x, 200, Mime[".json"], b); return;
             }
             if (p.StartsWith("/api/svg/"))
             {

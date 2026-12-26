@@ -96,9 +96,10 @@ async function cached(url, force, hours) {
   const box = await caches.open('raidplanner-data').catch(() => null), old = await box?.match(url), at = +(old?.headers.get('x-at') || 0);
   if (old && !force && Date.now() - at < hours * 36e5) return old;
   try {
-    const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); const b = await r.blob(); if (b.size < 50 || (await b.slice(0, 9).text()) === '{"error":') throw new Error('No usable response');
+    // tarkov.dev erlaubt dem Browser 8 Tage Zwischenspeicher; no-cache fragt trotzdem nach, ob es Neueres gibt.
+    const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status); const b = await r.blob(); if (b.size < 50 || (await b.slice(0, 9).text()) === '{"error":') throw new Error('No usable response');
     await box?.put(url, new Response(b, { headers: { 'content-type': r.headers.get('content-type') || 'application/json', 'x-at': String(Date.now()) } })).catch(() => {}); return new Response(b);
-  } catch (e) { if (old) return old; throw e; }
+  } catch (e) { if (old) return new Response(old.body, { headers: { 'content-type': old.headers.get('content-type') || 'application/json', 'x-stale': '1' } }); throw e; }
 }
 
 const json = (x, status = 200) => new Response(typeof x === 'string' ? x : JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
@@ -116,7 +117,7 @@ async function inBrowser(url, opt) {
   if (p.startsWith('/api/data/')) return cached('https://json.tarkov.dev/' + rest('/api/data/'), force, 24);
   if (p.startsWith('/api/svg/')) return cached('https://assets.tarkov.dev/maps/svg/' + rest('/api/svg/'), force, 24);
   if (p.startsWith('/api/wiki/')) return cached('https://escapefromtarkov.fandom.com/api.php?action=parse&prop=text&redirects=1&format=json&formatversion=2&origin=*&page=' + encodeURIComponent(rest('/api/wiki/')), force, 168);
-  if (p.startsWith('/api/player/')) return fetch('https://players.tarkov.dev/' + rest('/api/player/').replace('regular/', 'profile/') + '.json');
+  if (p.startsWith('/api/player/')) return fetch('https://players.tarkov.dev/' + rest('/api/player/').replace('regular/', 'profile/') + '.json', { cache: 'no-cache' });
   return json({}, 404);
 }
 export const api = (url, opt) => (WEB ? inBrowser(url, opt) : fetch(url, opt));
