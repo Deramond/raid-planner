@@ -75,8 +75,13 @@ export function spread(ps, d) {
   return out;
 }
 
-/** groups: nummerierte Orte { id, n, q, p, alts, areas, kind, way, title, color }; pop: offene Vorschau; popHtml baut ihren Inhalt. */
-export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop = null, popHtml, onPop, me = null, trail = [], friends = [], notes = [] }) {
+let btrTimer = 0;
+const span = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+/** Was der BTR an diesem Ort tut. Alle Zeiten sind geschaetzt. */
+const btrText = b => (b.state === 'soon' ? `enters in about ${span(b.eta)}` : b.state === 'stop' ? `${b.to.name}, ${b.eta > 5 ? `leaves in about ${span(b.eta)}` : 'about to leave'}` : `to ${b.goals.join(' or ')}${b.goals.length > 1 ? '' : `, about ${span(b.eta)}`}`);
+
+/** btrLive() liefert die moeglichen Orte des BTR im laufenden Raid, onBtr(p) meldet eine Sichtung am Halt. groups: nummerierte Orte { id, n, q, p, alts, areas, kind, way, title, color }; pop: offene Vorschau; popHtml baut ihren Inhalt. */
+export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop = null, popHtml, onPop, me = null, trail = [], friends = [], notes = [], btrLive = null, onBtr }) {
   const m = MAPS[key], S = 10; // 1 Karteneinheit = 10 px in der Ebene
   const mem = memory[key] ||= { floor: null, view: null, follow: false, shot: 0 };
   const floors = floorsOf(key), on = k => !!prefs.layers[k], btr = BTR[key], btrStops = info.btr.length ? info.btr : btr?.stops || [];
@@ -112,7 +117,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     pts.append(n); const [x, y] = project(key, p.x, p.z); nodes.push({ n, x, y, p, cls }); return n;
   };
   const need = e => [e.faction === 'shared' ? 'needs PMC and Scav together or is open to both' : '', e.switches?.length ? 'needs a switch first' : '', ...(e.faction === 'scav' ? [] : exitNeeds(e)).map(t => `needs ${t.n > 1 ? t.n.toLocaleString('en-US') + '× ' : ''}${[t.id, ...t.or].map(M.item).join(' or ')}`)].filter(Boolean).join(', ');
-  const mark = (layerKey, p, name, title) => { if (!p) return; const n = add('mark' + (prefs.names && name ? ' named' : ''), p, prefs.names ? name || '' : '', title || name); n.style.setProperty('--c', LAYERS[layerKey][1]); };
+  const mark = (layerKey, p, name, title, tag) => { if (!p) return; const n = add('mark' + (prefs.names && name ? ' named' : ''), p, prefs.names ? name || '' : '', title || name, tag); n.style.setProperty('--c', LAYERS[layerKey][1]); return n; };
   const build = () => {
     pts.innerHTML = ''; nodes = [];
     for (const k of ['pmc', 'shared', 'scav']) if (on(k)) for (const e of info.extracts) if (e.faction === k) { const w = need(e); mark(k, e.position, M.exitName(e.name) + (w && k === 'pmc' ? ' *' : ''), `${M.exitName(e.name)} (${LAYERS[k][0]})${w ? ': ' + w : ''}`); }
@@ -123,7 +128,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     if (on('locks')) for (const l of info.locks) mark('locks', l.position, '', 'Key: ' + M.item(l.key) + (l.needsPower ? ' (needs power)' : ''));
     if (on('switches')) for (const s of info.switches) mark('switches', s.position, 'Switch', 'Switch');
     if (on('guns')) for (const g of info.guns) mark('guns', g.position, 'MG/AGS', 'Stationary weapon: ' + M.item(g.stationaryWeapon));
-    if (on('btr')) for (const x of btrStops) mark('btr', x, M.mapText(x.name), 'BTR stop: ' + M.mapText(x.name) + (info.btr.length ? '' : ' (approximate location)'));
+    if (on('btr')) for (const x of btrStops) { const n = mark('btr', x, M.mapText(x.name), 'BTR stop: ' + M.mapText(x.name) + (info.btr.length ? '' : ' (approximate location)') + (btrLive ? '. Click if the BTR is standing here right now.' : ''), btrLive ? 'button' : 'span'); if (btrLive) n.onclick = () => { onBtr(x); drive(); }; }
     if (prefs.loot.length) for (const l of info.loot) { const kind = M.lootKind[l.lootContainer], x = LOOTOF[kind]; if (x && l.position && prefs.loot.includes(kind)) add('loot', l.position, x.sign, x.n, 'span', x.color); }
     for (const n of notes) add('pin story', n.p, '✦', n.title, 'button');
     for (const o of others) add('pin other', o.p, '', o.title, 'button', o.color);
@@ -156,6 +161,18 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
   const center = () => { const k = v.k, [x, y] = project(key, me.x, me.z); v = { k, x: el.clientWidth / 2 - x * k, y: el.clientHeight / 2 - y * k }; mem.view = v; };
   if (me && mem.follow && mem.shot !== me.t) center(); // nur bei neuer Position springen, nicht bei jedem Klick
   if (me) mem.shot = me.t;
+  // Fahrender BTR: je moeglichem Ort ein Zeichen, unwahrscheinlichere blasser. Laeuft ohne Neuzeichnen der Karte.
+  const cars = [];
+  const drive = () => {
+    const l = btrLive && on('btr') ? btrLive() : [];
+    while (cars.length < l.length) { const n = document.createElement('div'); n.className = 'btrcar'; n.innerHTML = '<svg viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-9-10 0-18 9-10V16H-9Z" fill="#ff7ac8" stroke="#101314" stroke-width="2.5" stroke-linejoin="round"/><circle r="5" fill="#101314"/><path d="M0 0V-13" stroke="#101314" stroke-width="2.5"/></svg><span></span>'; el.append(n); cars.push(n); }
+    cars.forEach((n, i) => {
+      const c = l[i]; n.hidden = !c; if (!c) return; const [x, y] = at(c), t = `BTR${c.p < 0.95 ? ` ${Math.round(c.p * 100)} %` : ''}: ${btrText(c)}`; n.style.left = x + 'px'; n.style.top = y + 'px'; n.classList.toggle('faded', i > 0);
+      if (c.dx || c.dz) { const [x2, y2] = at({ x: c.x + c.dx, z: c.z + c.dz }); n.firstChild.style.transform = `rotate(${Math.atan2(x2 - x, y - y2) * 180 / Math.PI}deg)`; }
+      if (n.lastChild.textContent !== t) n.lastChild.textContent = t;
+    });
+  };
+  clearInterval(btrTimer); if (btrLive) btrTimer = setInterval(() => { if (el.isConnected) drive(); else clearInterval(btrTimer); }, 250);
   const draw = force => {
     layer.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k / S})`; pts.style.transform = `translate(${v.x}px,${v.y}px)`;
     if (force || lastK !== v.k) {
@@ -164,7 +181,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     }
     // Verschobene Nummern zeigen mit einer Linie auf ihren echten Ort.
     leads.innerHTML = nodes.filter(n => n.s && Math.hypot(n.s[0] - n.x * v.k, n.s[1] - n.y * v.k) > 5).map(n => { const x = v.x + n.x * v.k, y = v.y + n.y * v.k; return `<path d="M${x} ${y}L${v.x + n.s[0]} ${v.y + n.s[1]}"/><circle cx="${x}" cy="${y}" r="2.5"/>`; }).join('');
-    if (you) { const [x, y] = at(me); you.style.left = x + 'px'; you.style.top = y + 'px'; }
+    drive(); if (you) { const [x, y] = at(me); you.style.left = x + 'px'; you.style.top = y + 'px'; }
     for (const { n, f } of crew) { const [x, y] = at(f.me); n.style.left = x + 'px'; n.style.top = y + 'px'; }
     $('.ftrails').innerHTML = crew.map(({ f }) => `<polyline fill="none" stroke="${f.color}" stroke-width="2" stroke-opacity=".6" points="${f.trail.map(p => at(p).join()).join(' ')}"/>`).join('');
     // Alle Strecken, die der BTR nehmen kann: dunkler Rand, damit die Linie auf den Strassen lesbar bleibt.
@@ -176,7 +193,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     // Die optionale Route zweigt vor dem Ausgang ab und fuehrt am Ende dorthin.
     const side = opt.length ? [...[...start, ...along('main', false)].slice(-1), ...opt, ...out.slice(0, 1)] : along('rest', true).length ? [...main.slice(-1), ...along('rest', true).slice(0, 1)] : [];
     line.setAttribute('points', main.join(' ')); el.querySelector('.opt').setAttribute('points', side.join(' '));
-    el.querySelector('.keyline').innerHTML = (main.length ? '<span><i style="border-color:#e58a3c"></i>Route</span>' : '') + (side.length ? '<span><i style="border-color:#69b4d8;border-top-style:dotted"></i>Optional route</span>' : '') + (ways.length ? `<span title="All roads the BTR can take. Which route it drives differs per raid."><i style="border-color:${LAYERS.btr[1]};border-top-style:solid"></i>Possible BTR path${btr.chance ? ` (${btr.chance})` : ''}</span>` : '') + (groups.some(g => g.kind === 'fig') ? '<span><b class="fkey"></b>Figurine spot</span>' : '') + (groups.some(g => g.kind === 'kill') ? `<span class="kkey">${GUN}Fight in this area</span>` : '');
+    el.querySelector('.keyline').innerHTML = (main.length ? '<span><i style="border-color:#e58a3c"></i>Route</span>' : '') + (side.length ? '<span><i style="border-color:#69b4d8;border-top-style:dotted"></i>Optional route</span>' : '') + (ways.length ? `<span title="All roads the BTR can take. Which route it drives differs per raid."><i style="border-color:${LAYERS.btr[1]};border-top-style:solid"></i>Possible BTR path${btr.chance ? ` (${btr.chance})` : ''}${btrLive ? ', position estimated' : ''}</span>` : '') + (groups.some(g => g.kind === 'fig') ? '<span><b class="fkey"></b>Figurine spot</span>' : '') + (groups.some(g => g.kind === 'kill') ? `<span class="kkey">${GUN}Fight in this area</span>` : '');
     zones.innerHTML = seen().flatMap(g => g.areas.map(a => `<polygon class="area" points="${a.map(p => at(p).join()).join(' ')}" style="--c:${g.color || { rest: '#69b4d8', kill: '#ee7a66' }[g.kind] || '#f0a24a'}"/>`)).join('') + (on('hazards') ? info.hazards.filter(h => h.outline?.length).map(h => `<polygon points="${h.outline.map(p => at(p).join()).join(' ')}" fill="#e0705f" fill-opacity="${prefs.zone}" stroke="#e0705f" stroke-opacity=".6" ${h.hazardType === 'sniper' ? 'stroke-dasharray="4 3"' : ''}/>`).join('') : '');
     placePop();
   };

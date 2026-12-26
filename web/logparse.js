@@ -13,6 +13,12 @@ const modeKey = s => { s = s.toLowerCase(); return s === 'pve' ? 'pve' : s.inclu
 /** log_2026.12.25_9-05-03_1.0.0.1 -> vergleichbare Zahl */
 export const sessionTime = n => { const m = /^log_(\d+)\.(\d+)\.(\d+)_(\d+)-(\d+)-(\d+)/.exec(n); return m ? Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]) : 0; };
 
+/** Abfahrten des BTR in einem Stueck des output-Logs. next: Anfang des letzten Eintrags, dort geht es beim naechsten Mal weiter. */
+export function departures(text) {
+  const t = []; for (let i = -1; (i = text.indexOf('OnReadyToDeparture', i + 1)) >= 0;) { const s = text.substr(text.lastIndexOf('\n20', i) + 1, 19); if (/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(s)) t.push(time(s)); }
+  return { t, next: Math.max(0, text.lastIndexOf('\n20')) };
+}
+
 export function parseLogs(app, push, backend) {
   const s = { events: [], raids: [], prestiges: [], account: '', mode: null }, modes = []; let mode = 'regular', cur = null;
   for (const m of app.matchAll(APP)) {

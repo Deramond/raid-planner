@@ -147,6 +147,49 @@ namespace RaidPlaner
             return sb.ToString();
         }
 
+        // Abfahrten des BTR aus dem output-Log der laufenden Sitzung. Die Datei wird gross, deshalb nur das Neue lesen. Gegenstueck: readBtr in web/api.js.
+        string btrDir;
+        readonly Dictionary<string, long> btrAt = new Dictionary<string, long>();
+        readonly SortedSet<long> btrTimes = new SortedSet<long>();
+        readonly object btrGate = new object();
+        public string BtrJson()
+        {
+            lock (btrGate)
+            {
+                if (string.IsNullOrEmpty(Dir) || !Directory.Exists(Dir)) return "{\"ok\":false,\"t\":[]}";
+                string dir = Directory.GetDirectories(Dir, "log_*").OrderByDescending(d => Directory.GetCreationTimeUtc(d)).FirstOrDefault();
+                if (dir != btrDir) { btrDir = dir; btrAt.Clear(); btrTimes.Clear(); }
+                if (dir != null) foreach (var f in Directory.GetFiles(dir, "*output_*.log"))
+                {
+                    try
+                    {
+                        using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        {
+                            long p; btrAt.TryGetValue(f, out p); if (p > fs.Length) p = 0;
+                            var buf = new byte[4 << 20];
+                            while (p < fs.Length)
+                            {
+                                fs.Seek(p, SeekOrigin.Begin);
+                                int n = 0, k; while (n < buf.Length && (k = fs.Read(buf, n, buf.Length - n)) > 0) n += k;
+                                string t = Encoding.GetEncoding(28591).GetString(buf, 0, n); // ein Byte je Zeichen
+                                for (int i = -1; (i = t.IndexOf("OnReadyToDeparture", i + 1, StringComparison.Ordinal)) >= 0; )
+                                {
+                                    int a = t.LastIndexOf("\n20", i, StringComparison.Ordinal) + 1; DateTime at;
+                                    if (DateTime.TryParseExact(t.Substring(a, Math.Min(19, t.Length - a)), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out at)) btrTimes.Add(LogParser.ToUnix(t.Substring(a, 19)));
+                                }
+                                int last = Math.Max(0, t.LastIndexOf("\n20", StringComparison.Ordinal));
+                                bool full = n == buf.Length;
+                                p += last > 0 ? last : full ? n : 0; btrAt[f] = p;
+                                if (!full) break;
+                            }
+                        }
+                    }
+                    catch (IOException) { }
+                }
+                return "{\"ok\":true,\"t\":[" + string.Join(",", btrTimes.Select(x => x.ToString()).ToArray()) + "]}";
+            }
+        }
+
         public string ToJson()
         {
             lock (gate)
@@ -478,6 +521,7 @@ namespace RaidPlaner
                 Send(x, 200, Mime[".json"], Wiki(n)); return;
             }
             if (p == "/api/logs") { SendJson(x, 200, Logs.ToJson()); return; }
+            if (p == "/api/btr") { SendJson(x, 200, Logs.BtrJson()); return; }
             if (p == "/api/state")
             {
                 string f = Path.Combine(data, "state.json");

@@ -1,6 +1,7 @@
 // Ansicht "Naechster Raid": Rangliste, Karte mit nummerierten Orten, Route, Packliste, Live-Position.
 import * as L from './logic.js';
-import { S, D, ui, per, mode, mpref, pref, edit, gymDue, shots, save, story, squad, mateOf, teamList, elsewhere, nextRaid, MAPPREFS } from './core.js';
+import { S, D, ui, per, mode, mpref, pref, edit, gymDue, shots, save, story, squad, mateOf, teamList, elsewhere, nextRaid, btrNow, sawBtr, MAPPREFS } from './core.js';
+import { ROUTES } from './btrlive.js';
 import { MAPS } from './maps.js';
 import { mountMap, pinColor, PALETTES, typeName, floorAt } from './mapview.js';
 import { chapterPhase, activeSteps, gameClock } from './progress.js';
@@ -265,7 +266,7 @@ export function mount() {
     info: D.M.info[key], M: D.M, prefs, onPref: (k, v) => { S.map[k] = v; save(); if (k === 'start') setTimeout(ui.redraw); },
     friends: friends.map(m => ({ name: m.name, color: m.color, me: m.me, trail: m.trail, other: elsewhere(m), age: ago(m.me.t) })),
     groups: [...gs.map(g => ({ ...g, color: g.fig ? null : pinColor(g.q, g.objs[0], prefs) })), ...spots], others: mates,
-    me: live ? D.me : null, trail: live ? D.trail : [], pop: ui.pop, popHtml, onPop: x => { ui.pop = x && { ...x, map: key }; },
+    me: live ? D.me : null, trail: live ? D.trail : [], btrLive: live && ROUTES[key] ? btrNow : null, onBtr: p => toast(sawBtr(p) ? 'BTR position noted. Click the stop again to take it back.' : 'BTR sighting removed'), pop: ui.pop, popHtml, onPop: x => { ui.pop = x && { ...x, map: key }; },
   });
 }
 

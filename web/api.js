@@ -1,6 +1,6 @@
 // Zugriff auf Logs, Screenshots, Speicher und Spieldaten.
 // Lokale Ausgabe: alles geht an server/Server.cs. Web-Ausgabe: dieselben Adressen beantwortet diese Datei im Browser.
-import { parseLogs, sessionTime, SHOT } from './logparse.js';
+import { parseLogs, departures, sessionTime, SHOT } from './logparse.js';
 
 const q = new URLSearchParams(location.search);
 export const WEB = location.hostname !== 'localhost' || q.has('web');
@@ -81,6 +81,21 @@ async function readLogs() {
   if (dirty) { await put('sessions', sessions); await put('logs', out); } return lastLogs = out;
 }
 
+/* ---------- BTR ---------- */
+const btr = { dir: '', at: {}, t: new Set() }, PART = 4 << 20;
+/** Abfahrten aus dem output-Log der laufenden Sitzung. Die Datei wird gross, deshalb nur das Neue lesen. */
+async function readBtr() {
+  await load(); if (folders.logs !== 'ok') return JSON.stringify({ ok: false, t: [] });
+  let dir = null; for await (const [n, h] of handles.logs.entries()) if (h.kind === 'directory' && n.startsWith('log_') && (!dir || sessionTime(n) > sessionTime(dir[0]))) dir = [n, h];
+  if (dir && dir[0] !== btr.dir) { btr.dir = dir[0]; btr.at = {}; btr.t = new Set(); }
+  if (dir) for await (const [n, h] of dir[1].entries()) if (h.kind === 'file' && /output_\d+\.log$/.test(n)) try {
+    const f = await h.getFile(); let p = btr.at[n] || 0; if (p > f.size) p = 0;
+    // Ein Byte je Zeichen, damit Textstelle und Dateistelle uebereinstimmen.
+    while (p < f.size) { const b = await f.slice(p, p + PART).arrayBuffer(), d = departures(new TextDecoder('latin1').decode(b)); d.t.forEach(x => btr.t.add(x)); const full = b.byteLength === PART; p += d.next || (full ? PART : 0); btr.at[n] = p; if (!full) break; }
+  } catch { /* gerade gesperrt: naechstes Mal */ }
+  return JSON.stringify({ ok: true, t: [...btr.t].sort((a, b) => a - b) });
+}
+
 /* ---------- Screenshots ---------- */
 const shots = new Map(); // Name -> Eintrag; der Name aendert sich nie
 async function readShots() {
@@ -111,7 +126,7 @@ async function inBrowser(url, opt) {
     if (p === '/api/backup-delete') { await ask('backups', 'readwrite', o => o.delete(b)); return json({ ok: true }); }
     return json({}, 404);
   }
-  if (p === '/api/state') return json(await get('state') || '{}'); if (p === '/api/logs') return json(await readLogs()); if (p === '/api/pos') return json(await readShots());
+  if (p === '/api/state') return json(await get('state') || '{}'); if (p === '/api/logs') return json(await readLogs()); if (p === '/api/btr') return json(await readBtr()); if (p === '/api/pos') return json(await readShots());
   if (p === '/api/backups') { const l = (await names()).sort().reverse(); return json(await Promise.all(l.map(async n => ({ n, b: (await ask('backups', 'readonly', o => o.get(n))).length })))); }
   if (p.startsWith('/api/backup/')) { const s = await ask('backups', 'readonly', o => o.get(rest('/api/backup/'))); return s ? json(s) : json({}, 404); }
   if (p.startsWith('/api/data/')) return cached('https://json.tarkov.dev/' + rest('/api/data/'), force, 24);

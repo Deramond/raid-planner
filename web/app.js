@@ -162,6 +162,6 @@ C.onCore({ status, stale: () => { if (D?.st) { C.compute(); render(); } toast('C
   if (D?.st) { if (fromHash()) { if (ui.tab === 'story') C.loadStory().finally(render); render(); } if (!S.setup && !Object.keys(saved).length && !WEB) wizard(); }
   // Der Takt kommt aus einem Worker: Browser bremsen Zeitgeber in verdeckten Tabs, die Position soll trotzdem weiterlaufen.
   let n = 0; const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1500)'], { type: 'text/javascript' })));
-  beat.onmessage = () => { pollShots(); if (++n % 3 === 0) poll(); Team.tick(); }; Team.tick();
+  beat.onmessage = () => { pollShots(); if (++n % 3 === 0) poll(); if (n % 3 === 1) C.pollBtr(); Team.tick(); }; Team.tick();
   setInterval(() => { document.querySelectorAll('[data-ago]').forEach(e => { e.textContent = ago(+e.dataset.ago); }); const c = $('#clock'); if (c) c.textContent = gameClock(Date.now(), D.clock).join(' or '); if (c && C.gymDue() !== !!$('.gym') && !typing()) render(); }, 2000);
 })();

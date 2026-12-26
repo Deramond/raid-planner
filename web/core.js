@@ -3,6 +3,7 @@ import * as L from './logic.js';
 import * as P from './progress.js';
 import { api } from './api.js';
 import { withPrestige } from './prestige.js';
+import { ROUTES, readBtr, btrMarks, stopKey } from './btrlive.js';
 import { MAPS, presetToMap } from './maps.js';
 
 export const MODES = { regular: 'PvP', pve: 'PvE', 'pvp-season': 'PvP Season' };
@@ -234,6 +235,23 @@ export async function pollLogs(force) {
 export async function pollShots(force) {
   if (force) shotRaw = '';
   try { const t = await (await api('/api/pos')).text(); if (t === shotRaw) return false; shotRaw = t; shots = JSON.parse(t); return true; } catch { shotRaw = ''; return false; }
+}
+/** Abfahrten des BTR aus dem Log; nur gefragt, wenn die Karte ihn gerade zeigt. */
+let btrTimes = [], btrMemo = {};
+export async function pollBtr() {
+  if (!D?.live || !ROUTES[D.live.key] || !mpref('layers').btr) return;
+  try { const r = await api('/api/btr'); if (r.ok) btrTimes = (await r.json()).t; } catch { /* naechstes Mal */ }
+}
+/** Wo der BTR im laufenden Raid gerade sein duerfte; siehe btrMarks. */
+export function btrNow(now = Date.now()) {
+  const l = D.live; if (!l || !ROUTES[l.key]) return []; const sec = t => (t - l.start) / 1000, deps = btrTimes.filter(t => t > l.start).map(sec), seen = (nextRaid().btr || []).filter(o => o.t > l.start).map(o => ({ s: sec(o.t), key: o.key })), id = [l.start, deps, seen.map(o => o.s)].join('|');
+  if (btrMemo.id !== id) btrMemo = { id, list: readBtr(l.key, deps, seen) };
+  return btrMarks(l.key, btrMemo.list, deps, sec(now));
+}
+/** BTR steht gerade an diesem Halt. Ein zweiter Klick auf denselben Halt nimmt die letzte Angabe zurueck. */
+export function sawBtr(p) {
+  const l = D.live, n = nextRaid(), key = stopKey(l.key, p), old = (n.btr || []).filter(o => o.t > l.start), back = old.length > 0 && old[old.length - 1].key === key;
+  n.btr = back ? old.slice(0, -1) : [...old, { t: Date.now(), key }]; save(); return !back;
 }
 export const findObj = id => { for (const q of Object.values(D.M.quests)) for (const o of q.objectives) if (o.id === id) return { q, o }; };
 export const setD = x => { D = x; };
