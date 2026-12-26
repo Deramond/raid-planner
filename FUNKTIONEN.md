@@ -45,6 +45,10 @@ Schlüssel sind je Ziel zugeordnet (alle nötig oder einer reicht) und werden ge
 
 Items für optionale Quest-Ziele stehen in einer eigenen, abwählbaren Liste; die Route plant diese Ziele nicht ein.
 
+Verlangt eine Quest einen Ausgang mit Bedingung (Geld fürs Auto, grüne Leuchtpatrone, Eispickel und Paracord, Schlüssel, Zugangskarte), stehen die Items dafür bei den benötigten Items und sind ebenso abwählbar. Was die Daten nicht nennen, steht in `EXIT_NEEDS` und `TRANSIT_NEEDS` in `web/logic.js`.
+
+Die Karte wechselt selbst auf die passende Etage: bei jedem neuen Screenshot auf die eigene, beim Öffnen einer Markierung auf deren Etage. Eine von Hand gewählte Etage bleibt bis dahin stehen.
+
 ## Anders gelöst
 
 - **Team:** ohne Anmeldung, nur mit Einladungscode. Verschlüsselt (AES-GCM, Schlüssel aus dem Code) über die öffentlichen MQTT-Vermittler EMQX und HiveMQ; ein eigener Vermittler ist möglich. Austausch über Dateien geht weiterhin.

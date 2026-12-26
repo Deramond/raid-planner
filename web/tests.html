@@ -3,7 +3,7 @@
 <script type="module">
 import * as L from './logic.js';
 import * as F from './progress.js';
-import { unproject, spread, LOOT } from './mapview.js';
+import { unproject, spread, LOOT, floorAt } from './mapview.js';
 import { MAPS, project, presetToMap } from './maps.js';
 import { convert, wikiTitle } from './wiki.js';
 import * as R from './relay.js';
@@ -164,6 +164,7 @@ const plan = (M, base, prog = {}, goal = 'unlock', pins = []) => { const st = L.
   const p = F.parsePlayer({ info: { experience: 4500, side: 'Bear', memberCategory: 2, prestigeLevel: 3 }, skills: { Common: [{ Id: 'Endurance', Progress: 1250 }, { Id: 'BotReload', Progress: 900 }] } }, lv); ok('Profil-Import', p.level === 2 && p.prestige === 3 && p.edition === 4 && p.skills.Endurance === 12 && !p.skills.BotReload && F.parsePlayer({}, lv) === null);
   const M = mk([T('a', { objectives: [V('a1', 'W')] })]); M.hideout = s; const b = F.parseTrackerBackup({ pve: { level: 9, taskCompletions: { a: { complete: true, timestamp: 5 }, zz: { complete: true } }, hideoutModules: { 'w-1': { complete: true } } } }, M); ok('TarkovTracker-Import', b.pve.manual.a.s === 'done' && !b.pve.manual.zz && b.pve.hide.w === 1 && b.pve.level === 9 && F.parseTrackerBackup({ x: 1 }, M) === null);
   ok('Raid-Uhr wird aus Screenshots gemessen', F.clockOffset(1798156106000, 22.65) === 0 && F.clockOffset(1798156106000, 1.65) === 3 * 36e5 && F.clockOffset(1798156106000, 22.2) === null);
+  { const at = (k, x, y, z) => floorAt(k, { x, y, z }), got = [at('shoreline', -218, 3, -86), at('shoreline', -271, 0, -354), at('reserve', -120, 6, 60), at('customs', 254, 12, -19), at('factory', 29.7, 5.1, -21.1), at('streets-of-tarkov', 270, -1, 381), at('woods', 0, 0, 0)].join(); { const lab = { id: '5', description: 'T', position: { x: 1, y: -7, z: 1 } }, e6 = { name: 'E6', faction: 'pmc', position: { x: 2, y: -8, z: 1 } }, i = { extracts: [e6], transits: [lab] }; ok('Ausgang am Ort: der nächste zählt', L.exitNeeds(L.exitAt(i, lab.position)).length === 1 && L.exitAt(i, lab.position, 'E6') === e6 && L.exitAt(i, e6.position) === e6); } ok('Etage am Ort', got === '3rd floor,Main floor,5th floor,4th floor,2nd floor,Underground,', got); }
   ok('Etagen', F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 5, y: 6, z: 5 }).n === '2' && F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 50, y: 6, z: 5 }) === null);
   for (const k of Object.keys(MAPS)) { const [a, z] = unproject(k, ...project(k, 123.4, -56.7)); if (Math.abs(a - 123.4) > 1e-6 || Math.abs(z + 56.7) > 1e-6) ok('Koordinaten ' + k, false, `${a} ${z}`); }
 }
@@ -178,6 +179,10 @@ for (const mode of ['regular', 'pve']) {
    { const sum = (n, k) => { const q = Object.values(M.quests).find(q => q.slug === n); return (q?.keys[k] || []).map(a => a.length).join(); }, bad = [], on = {}; for (const k in M.info) for (const l of M.info[k].locks) (on[l.key] ||= new Set()).add(k);
      for (const q of Object.values(M.quests)) for (const k in q.keys) for (const i of q.keys[k].flat()) if (!on[i]?.has(k)) bad.push(q.name + ' ' + k);
      const v = M.quests['5b478eca86f7744642012254']; ok(`${mode}: Schlüssel passen zur Karte`, !bad.length && !Object.keys(v.keys).length && v.objectives[0].maps.join() === 'factory' && sum('reserve-expert', 'reserve') === '1,1,1,1' && sum('golden-swag', 'customs') === '1' && sum('cargo-x', 'shoreline') === '2', [...bad, sum('reserve-expert', 'reserve'), sum('golden-swag', 'customs'), sum('cargo-x', 'shoreline')].join(' | ')); }
+  { const toll = (slug, k) => (qs.find(q => q.slug === slug)?.objectives || []).flatMap(o => o.toll[k] || []).map(t => (t.n >= 5000 ? 'viel' : t.n) + ':' + t.id.slice(-4) + t.or.length).join(), want = { 'burning-rubber': ['ground-zero', 'viel:456f0'], 'dangerous-road': ['streets-of-tarkov', 'viel:456f0'], 'information-source': ['lighthouse', 'viel:456f0'], 'cease-fire': ['streets-of-tarkov', '1:74591'], payback: ['reserve', '1:53820,1:7d320'], 'exit-here': ['factory', ''], 'work-smarter': ['customs', ''] }, bad = Object.entries(want).filter(([s, [k, v]]) => toll(s, k) !== v).map(([s, [k]]) => s + ' ' + toll(s, k));
+    const car = qs.find(q => q.slug === 'information-source'), no = car.objectives.filter(o => o.type === 'extract' && o.maps.some(k => !o.toll[k])).map(o => o.text); ok(`${mode}: Items für Ausgänge mit Bedingung`, !bad.length && !no.length, [...bad, ...no].join(' | '));
+    const q = qs.find(q => q.slug === 'cease-fire'), x = { model: M, st: { [q.id]: { s: 'active' } }, prog: {}, values: { [q.id]: { value: 1 } }, mode }, p = L.planRaid(x, 'streets-of-tarkov'), l = L.planRaid({ ...x, without: new Set(['6217726288ed9f0845317459']) }, 'streets-of-tarkov'), id = '6217726288ed9f0845317459';
+    ok(`${mode}: Ausgang fällt ohne sein Item weg`, L.packList(p, {}).exit.some(t => t.id === id) && !l.exits.length && l.lack.some(t => t.item === id) && !L.packList(l, {}).exit.length, JSON.stringify(L.packList(p, {}).exit)); }
   ok(`${mode}: alle Karten bekannt`, Object.keys(M.info).every(k => MAPS[k]), Object.keys(M.info).join());
   const kinds = new Set(Object.values(LOOT).flatMap(g => Object.keys(g[3]))), loot = Object.values(M.info).flatMap(i => i.loot), lost = loot.filter(l => !kinds.has(M.lootKind[l.lootContainer]));
   ok(`${mode}: alle Beute-Container zugeordnet (${loot.length})`, loot.length > 5000 && !lost.length, [...new Set(lost.map(l => M.lootKind[l.lootContainer] || l.lootContainer))].join());

@@ -3,10 +3,16 @@ import { MAPS, project } from './maps.js';
 import { FLOORS } from './floors.js';
 import { api } from './api.js';
 import { floorOf } from './progress.js';
+import { exitNeeds } from './logic.js';
 
 /** Pistole: Zeichen fuer Abschuesse in einem Gebiet. */
 export const GUN = '<svg class="gun" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 3.5h1V3h1.2v.5H15V7h-3.2l-.5 1.6c-.2.7-.8 1.1-1.5 1.1H7.300L6 13.500H2.200L3.700 8C2.300 8 1 7.300 1 6zM8 7l-.4 1.500h1.900l.5-1.500z"/></svg>';
 const svgCache = {};
+/** Etagen einer Karte; fehlt eine in der Vektorkarte, kommt sie als Bild darueber. */
+const floorsOf = key => (FLOORS[key] || []).filter(f => (f.svg && MAPS[key].floors.includes(f.svg)) || f.tiles);
+const floorName = f => (f ? FLOORNAME[f.n] || f.n : 'Main floor');
+/** Name der Etage an diesem Ort; leer, wenn die Karte keine Etagen hat. */
+export const floorAt = (key, p) => { const l = floorsOf(key); return l.length ? floorName(floorOf(l, p)) : ''; };
 async function svgUrl(key, floor) {
   const m = MAPS[key], id = key + '|' + (floor || '');
   if (svgCache[id]) return svgCache[id];
@@ -72,7 +78,7 @@ export function spread(ps, d) {
 export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop = null, popHtml, onPop, me = null, trail = [], friends = [], notes = [] }) {
   const m = MAPS[key], S = 10; // 1 Karteneinheit = 10 px in der Ebene
   const mem = memory[key] ||= { floor: null, view: null, follow: false, shot: 0 };
-  const floors = (FLOORS[key] || []).filter(f => (m.svg ? f.svg && m.floors.includes(f.svg) : f.tiles)), on = k => !!prefs.layers[k];
+  const floors = floorsOf(key), on = k => !!prefs.layers[k];
   const [a, b] = m.bounds.map(p => project(key, p[0], p[1]));
   const box = { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) };
   el.innerHTML = '<div class="layer"></div><svg class="route" aria-hidden="true"><g class="zones"></g><polyline class="path" fill="none" stroke="#e58a3c" stroke-width="2.5" stroke-dasharray="7 5"/><polyline class="opt" fill="none" stroke="#69b4d8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/><g class="ftrails"></g><polyline class="trail" fill="none" stroke="#7fd0f0" stroke-width="2" stroke-opacity=".65"/><g class="leads"></g></svg><div class="pts"></div><div class="qpop" role="dialog" aria-label="Quest preview" hidden></div><div class="tip" hidden></div><div class="maptools"></div><div class="keyline"></div><div class="credit"></div><div class="coords" hidden></div>';
@@ -88,11 +94,11 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     }
   };
   const paint = async () => {
-    const f = floors.find(x => x.n === mem.floor);
+    const want = mem.floor, f = floors.find(x => x.n === want), drawn = !!f && m.floors.includes(f.svg);
     if (!m.svg) { layer.innerHTML = ''; tiles(m.tiles, !!f); if (f) tiles(f.tiles); return; }
     try {
-      const url = await svgUrl(key, f?.svg || null), i = new Image(); layer.innerHTML = ''; i.src = url; i.alt = ''; i.draggable = false;
-      i.style.cssText = `left:${box.x * S}px;top:${box.y * S}px;width:${box.w * S}px;height:${box.h * S}px`; layer.append(i);
+      const url = await svgUrl(key, drawn ? f.svg : null), i = new Image(); if (mem.floor !== want) return; layer.innerHTML = ''; i.src = url; i.alt = ''; i.draggable = false;
+      i.style.cssText = `left:${box.x * S}px;top:${box.y * S}px;width:${box.w * S}px;height:${box.h * S}px;opacity:${f && !drawn ? 0.35 : 1}`; layer.append(i); if (f && !drawn) tiles(f.tiles);
     } catch { layer.innerHTML = ''; tip.hidden = false; tip.textContent = 'The map image could not be loaded. Objectives and route are still correct.'; }
   };
 
@@ -104,12 +110,12 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     if (title) { if (tag === 'button') n.setAttribute('aria-label', title); else n.title = title; n.onmouseenter = n.onfocus = () => say(title); n.onmouseleave = n.onblur = () => say(''); }
     pts.append(n); const [x, y] = project(key, p.x, p.z); nodes.push({ n, x, y, p, cls }); return n;
   };
-  const need = e => [e.faction === 'shared' ? 'needs PMC and Scav together or is open to both' : '', e.switches?.length ? 'needs a switch first' : '', e.transferItem ? `Cost: ${e.transferItem.count.toLocaleString('en-US')}× ${M.item(e.transferItem.item)}` : ''].filter(Boolean).join(', ');
+  const need = e => [e.faction === 'shared' ? 'needs PMC and Scav together or is open to both' : '', e.switches?.length ? 'needs a switch first' : '', ...(e.faction === 'scav' ? [] : exitNeeds(e)).map(t => `needs ${t.n > 1 ? t.n.toLocaleString('en-US') + '× ' : ''}${[t.id, ...t.or].map(M.item).join(' or ')}`)].filter(Boolean).join(', ');
   const mark = (layerKey, p, name, title) => { if (!p) return; const n = add('mark' + (prefs.names && name ? ' named' : ''), p, prefs.names ? name || '' : '', title || name); n.style.setProperty('--c', LAYERS[layerKey][1]); };
   const build = () => {
     pts.innerHTML = ''; nodes = [];
     for (const k of ['pmc', 'shared', 'scav']) if (on(k)) for (const e of info.extracts) if (e.faction === k) { const w = need(e); mark(k, e.position, M.exitName(e.name) + (w && k === 'pmc' ? ' *' : ''), `${M.exitName(e.name)} (${LAYERS[k][0]})${w ? ': ' + w : ''}`); }
-    if (on('transit')) for (const t of info.transits) mark('transit', t.position, M.mapText(t.description), M.mapText(t.description));
+    if (on('transit')) for (const t of info.transits) { const w = need(t); mark('transit', t.position, M.mapText(t.description) + (w ? ' *' : ''), M.mapText(t.description) + (w ? ': ' + w : '')); }
     if (on('spawnPmc')) for (const s of thin(info.spawns.filter(s => s.categories.includes('player') && (s.sides.includes('pmc') || s.sides.includes('all'))), 12)) mark('spawnPmc', s.position, '', 'PMC spawn');
     if (on('spawnScav')) for (const s of thin(info.spawns.filter(s => s.categories.includes('player') && s.sides.includes('scav')), 12)) mark('spawnScav', s.position, '', 'Scav spawn');
     if (on('boss')) for (const z of info.bossZones) for (const l of z.zones) mark('boss', l.p, `${M.mapText(z.mob)} ${Math.round(z.chance * 100)} %`, `${M.mapText(z.mob)}: ${Math.round(z.chance * 100)} % chance per raid, ${Math.round(l.chance * 100)} % of that here`);
@@ -125,20 +131,23 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     shade();
   };
   // Ziele auf anderen Etagen abblenden; bei bekannter Position hoeher oder tiefer anzeigen.
-  const shade = () => { for (const x of nodes) { if (!x.cls.startsWith('pin') && x.cls !== 'loot') continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
+  const shade = () => { for (const { n, f } of crew) n.querySelector('.fl').textContent = floors.length && (floorOf(floors, f.me)?.n || null) !== mem.floor ? ' · ' + floorName(floorOf(floors, f.me)) : ''; for (const x of nodes) { if (!x.cls.startsWith('pin') && x.cls !== 'loot') continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
 
   const turn = p => { const [ax, ay] = project(key, p.x, p.z), [bx, by] = project(key, p.x + p.fx, p.z + p.fz); return `rotate(${Math.atan2(bx - ax, ay - by) * 180 / Math.PI}deg)`; };
   const crew = friends.map(f => {
     const n = document.createElement('div'), z = prefs.meSize * 0.85, a = document.createElement('div'), t = document.createElement('span'); n.className = 'friend' + (f.other ? ' faded' : ''); n.style.setProperty('--c', f.color);
     a.style.cssText = `width:${z}px;height:${z}px;margin:${-z / 2}px 0 0 ${-z / 2}px;transform:${turn(f.me)}`; a.innerHTML = '<svg viewBox="-20 -20 40 40"><path d="M0-19 13 15 0 8-13 15Z" stroke="#101314" stroke-width="2.5" stroke-linejoin="round"/></svg>';
-    t.style.top = z / 2 + 'px'; const b = document.createElement('b'), g = document.createElement('span'); b.textContent = f.name; g.dataset.ago = f.me.t; g.textContent = f.age; t.append(b, ' ', g); if (f.other) t.append(' · other raid'); n.append(a, t); el.append(n); return { n, f };
+    t.style.top = z / 2 + 'px'; const b = document.createElement('b'), g = document.createElement('span'); b.textContent = f.name; g.dataset.ago = f.me.t; g.textContent = f.age; const fl = document.createElement('span'); fl.className = 'fl'; t.append(b, ' ', g, fl); if (f.other) t.append(' · other raid'); n.append(a, t); el.append(n); return { n, f };
   });
+  // Etage selbst waehlen: beim Oeffnen einer Markierung ihre, bei einem neuen Screenshot die eigene. Von Hand gewaehlte bleibt bis dahin.
+  const level = p => { mem.floor = floorOf(floors, p)?.n || null; };
+  if (pop && mem.pop !== pop.id) level(pop.p); mem.pop = pop?.id;
   let you = null;
   if (me) {
     you = document.createElement('div'); you.className = 'me'; you.setAttribute('role', 'img'); you.setAttribute('aria-label', 'Your position'); const z = prefs.meSize; you.style.cssText = `width:${z}px;height:${z}px;margin:${-z / 2}px 0 0 ${-z / 2}px`;
     you.innerHTML = prefs.meStyle === 'dot' ? '<svg viewBox="-20 -20 40 40"><circle r="11" fill="#7fd0f0" stroke="#101314" stroke-width="3"/><path d="M0-20 6-12H-6Z" fill="#7fd0f0"/></svg>' : '<svg viewBox="-20 -20 40 40"><path d="M0-19 13 15 0 8-13 15Z" fill="#7fd0f0" stroke="#101314" stroke-width="2.5" stroke-linejoin="round"/></svg>';
     you.style.transform = turn(me); el.append(you);
-    if (mem.shot !== me.t) mem.floor = floorOf(floors, me)?.n || null;
+    if (mem.shot !== me.t) level(me);
   }
   const at = p => { const [x, y] = project(key, p.x, p.z); return [v.x + x * v.k, v.y + y * v.k]; };
   const fit = () => { const k = Math.min(el.clientWidth / box.w, el.clientHeight / box.h) * 0.97; return { k, x: (el.clientWidth - box.w * k) / 2 - box.x * k, y: (el.clientHeight - box.h * k) / 2 - box.y * k }; };
@@ -173,7 +182,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     popEl.style.left = Math.max(8, Math.min(el.clientWidth - w - 8, left)) + 'px'; popEl.style.top = Math.max(8, Math.min(el.clientHeight - h - 8, py - 30)) + 'px';
   };
   const showPop = () => { popEl.hidden = !pop; if (pop) { popEl.innerHTML = popHtml(pop); popEl.querySelector('[data-close]').onclick = () => openPop(null); placePop(); } };
-  const openPop = p => { pop = p; onPop(p); showPop(); };
+  const openPop = p => { const old = mem.floor; pop = p; mem.pop = p?.id; if (p) level(p.p); onPop(p); if (mem.floor !== old) { paint(); shade(); buildTools(); } showPop(); };
   const zoom = (f, cx = el.clientWidth / 2, cy = el.clientHeight / 2) => {
     const lo = fit().k * 0.7, k = Math.min(lo * 25, Math.max(lo, v.k * f)); f = k / v.k;
     v = { k, x: cx - (cx - v.x) * f, y: cy - (cy - v.y) * f }; mem.view = v; draw();

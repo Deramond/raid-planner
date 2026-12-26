@@ -46,7 +46,8 @@ export const FLOORS = {
     {n:'5th Floor',svg:null,tiles:'https://assets.tarkov.dev/maps/reserve/5th/{z}/{x}/{y}.png',ext:[{h:[5,9.5],b:[[[-77,26],[-177,106]]]}]},
     {n:'Bunkers',svg:'Bunkers',tiles:'https://assets.tarkov.dev/maps/reserve/bunkers/{z}/{x}/{y}.png',ext:[{h:[-10000,-7.27],b:[[[128,-208],[18,-33]],[[-46,-42],[-176,127]]]},{h:[-10000,-12],b:[[[-40,124],[-124,189]]]},{h:[-10000,18],b:[[[23,173],[-65,189]]]},{h:[-7.27,-3.2],b:[[[74,-196],[19,-149]]]},{h:[-11,-4.6],b:[[[-246,-79],[-274,-53]],[[238,-26],[126,45]]]}]}],
   'shoreline': [
-    {n:'2nd Floor',svg:'Second_Floor',tiles:null,ext:[{h:[-1,2],b:[]}]},
-    {n:'3rd Floor',svg:'Third_Floor',tiles:null,ext:[{h:[2,1000],b:[]}]},
+    // Nur das Resort hat diese Etagen; ohne Umriss gaelten auch die Huegel im Norden als 2. Etage.
+    {n:'2nd Floor',svg:'Second_Floor',tiles:null,ext:[{h:[-1,2],b:[[[-136,-60],[-368,-165]]]}]},
+    {n:'3rd Floor',svg:'Third_Floor',tiles:null,ext:[{h:[2,1000],b:[[[-136,-60],[-368,-165]]]}]},
     {n:'Underground',svg:'Underground_Level',tiles:null,ext:[{h:[-1000,-5],b:[[[-137,-68],[-237,-104]],[[-234,-134],[-268,-163]]]}]}],
 };

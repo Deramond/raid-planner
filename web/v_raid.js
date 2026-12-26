@@ -2,7 +2,7 @@
 import * as L from './logic.js';
 import { S, D, ui, per, mode, mpref, shots, save, story, squad, mateOf, teamList, elsewhere, nextRaid, MAPPREFS } from './core.js';
 import { MAPS } from './maps.js';
-import { mountMap, pinColor, PALETTES, typeName } from './mapview.js';
+import { mountMap, pinColor, PALETTES, typeName, floorAt } from './mapview.js';
 import { chapterPhase, activeSteps, gameClock } from './progress.js';
 import { $, esc, many, num, when, icon, objRow, star, questInfo, traderName, avatar, ext, opt, badge, mateRow, agoTag, ago, dot, STATUS } from './ui.js';
 
@@ -63,12 +63,17 @@ function exitName(key, p) {
   const i = D.M.info[key], d = x => (x.position ? Math.hypot(x.position.x - p.x, x.position.z - p.z) : 1e9), all = [...i.extracts.map(e => [d(e), () => D.M.exitName(e.name)]), ...i.transits.map(t => [d(t), () => D.M.mapText(t.description)])].sort((a, b) => a[0] - b[0]);
   return all[0]?.[0] < 6 ? all[0][1]() : 'Exit';
 }
+/** Bedingung eines Ausgangs: Name und Hinweis fuer die Packliste, alles zusammen als kurzer Text. */
+const tollName = t => t.name || (t.transit ? D.M.mapText(t.transit) : D.M.exitName(t.ext));
+const tollSub = t => `For the exit ${esc(tollName(t))}${t.quests?.size ? ` (${esc([...t.quests].join(', '))})` : ''}${t.note ? `<br>${esc(t.note[0].toUpperCase() + t.note.slice(1))}` : ''}${orKey(t)}`;
+const tollText = l => l.map(t => (t.n > 1 ? num(t.n) + '× ' : '') + [t.id, ...t.or].map(i => D.M.item(i)).join(' or ')).join(', ');
+const tollAt = (key, p) => L.exitNeeds(L.exitAt(D.M.info[key], p));
 /** Auswahl des Ausgangs, sobald Quests verschiedene verlangen. */
 function exitBox(p) {
   if (p.exits.length < 2) return '';
   const line = e => [...e.quests.map(q => esc(q.name)), ...e.mates.filter(q => !e.quests.includes(q)).map(q => `${esc(q.name)} (teammate)`)].join(', ');
   const row = (v, on, name, sub) => `<label class="row"><input type="radio" name="rexit" data-a="rexit" data-m="${p.key}" value="${v}" ${on ? 'checked' : ''}><span>${name}<span class="small dim block">${sub}</span></span></label>`;
-  return `<div class="panel" id="exits"><h2>Exit</h2><p class="small dim">Your quests need different exits, but you can only take one per raid. The choice applies until your next raid is over.</p>${row('', !p.chosen, 'Automatic', `Most progress: ${esc(exitName(p.key, p.exit.p))}`)}${p.exits.map(e => row(e.id, p.chosen && e === p.exit, esc(exitName(p.key, e.p)), line(e))).join('')}</div>`;
+  return `<div class="panel" id="exits"><h2>Exit</h2><p class="small dim">Your quests need different exits, but you can only take one per raid. The choice applies until your next raid is over.</p>${row('', !p.chosen, 'Automatic', `Most progress: ${esc(exitName(p.key, p.exit.p))}`)}${p.exits.map(e => row(e.id, p.chosen && e === p.exit, esc(exitName(p.key, e.p)), line(e) + (tollAt(p.key, e.p).length ? `<br>Needs: ${esc(tollText(tollAt(p.key, e.p)))}` : ''))).join('')}</div>`;
 }
 function skipBox() {
   const l = Object.keys(nextRaid().skip).map(id => D.M.quests[id]).filter(Boolean); if (!l.length) return '';
@@ -92,7 +97,7 @@ function since(q) {
 export function view() {
   const best = D.rank[0], key = raidKey(), p = planOf(key);
   if (!p) return '<p class="empty">All maps are hidden. Show at least one in the settings.</p>';
-  const max = best.score || 1, no = D.ctx.without, pack = L.packList(p, D.prog, no), optPack = L.packList({ key, picks: p.rest }, D.prog, no), more = viewPack(p, { ...optPack, keys: optPack.keys.filter(x => !pack.keys.some(y => y.id === x.id)) }, true), twice = new Map(optPack.keys.map(x => [x.id, [...x.quests].filter(q => !pack.keys.find(y => y.id === x.id)?.quests.has(q))])), extra = optionals(p, [pack, optPack]), info = D.M.info[key], nums = numbers(groupsOf(p, key)), nr = o => nums[o.id] || 'map';
+  const max = best.score || 1, no = D.ctx.without, pack = L.packList(p, D.prog, no), optPack = L.packList({ key, picks: p.rest }, D.prog, no), more = viewPack(p, { ...optPack, keys: optPack.keys.filter(x => !pack.keys.some(y => y.id === x.id)), exit: optPack.exit.filter(x => !pack.exit.some(y => y.id === x.id)) }, true), twice = new Map(optPack.keys.map(x => [x.id, [...x.quests].filter(q => !pack.keys.find(y => y.id === x.id)?.quests.has(q))])), extra = optionals(p, [pack, optPack]), info = D.M.info[key], nums = numbers(groupsOf(p, key)), nr = o => nums[o.id] || 'map';
   D.series ||= L.planSeries(D.ctx, D.base, D.prof, S.goal, per('pins', []), D.keys, 6);
   const anyActive = Object.values(D.st).some(x => x.s === 'active'), isBest = key === best.key && best.score > 0;
   const clock = gameClock(Date.now(), D.clock), here = storyHere(key), starts = startsHere(key), side = mpref('side'), goon = D.M.goons[key], srv = D.live?.key === key && D.live.srv;
@@ -135,7 +140,7 @@ function popHtml({ q: id, n, id: gid }) {
   const q = D.M.quests[id], key = raidKey(), g = groupsOf(planOf(key), key).find(x => x.id === gid), at = g ? g.objs : [], own = !g || g.mine, more = own ? q.objectives.filter(o => !at.includes(o)) : [], keys = q.keys[key] || [];
   return `<div class="qhead"><span class="inline-h">${avatar(q.trader)}</span><div class="ptitle"><h3>${esc(q.name)}</h3><p class="small dim">${n ? n + ' · ' : ''}${esc(traderName(q.trader))}${own ? ` · ${STATUS[D.st[id].s] || ''}` : ''}${q.xp ? ` · ${num(q.xp)} XP` : ''}</p>${g?.mates.length ? `<p class="small">${own ? 'With' : 'Quest of'} ${people(g.mates)}</p>` : ''}</div><button class="x" data-close aria-label="Close preview">×</button></div>
     ${at.map(o => (own ? objRow(o) : mateRow(o, undefined, g.mates[0]?.prog))).join('')}${more.length ? `<p class="small dim psub">Other objectives</p>${more.map(o => objRow(o)).join('')}` : ''}
-    ${keys.length ? `<p class="small psub"><span class="dim">Key:</span> ${keys.map(a => a.map(i => esc(D.M.item(i))).join(' or ')).join(', ')}</p>` : ''}
+    ${keys.length ? `<p class="small psub"><span class="dim">Key:</span> ${keys.map(a => a.map(i => esc(D.M.item(i))).join(' or ')).join(', ')}</p>` : ''}${at.flatMap(o => o.toll[key] || []).length ? `<p class="small psub"><span class="dim">For the exit:</span> ${esc(tollText(at.flatMap(o => o.toll[key] || [])))}</p>` : ''}
     <div class="acts"><button class="go" data-a="jump" data-q="${id}">Show in list</button>${ext(q.wiki, 'Wiki ↗').replace('class="small"', 'class="btn"')}${D.st[id].s === 'active' ? `<button data-a="set" data-q="${id}" data-s="done">✓ Quest completed</button>` : ''}${own && D.values[id] ? `<button data-a="rskip" data-q="${id}">Not this raid</button>` : ''}</div>`;
 }
 
@@ -154,11 +159,11 @@ function viewMe(p, key) {
   if (!D.me) return `<div class="nextup"><p>${shots.ok ? 'Press the screenshot key in raid and your position appears on the map.' : 'No screenshot folder found. You can set it in the settings.'}</p></div>`;
   const s = p.route.order[0], time = `<span class="small dim">As of ${new Date(D.me.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}, in game ${D.me.clock}</span>`;
   if (!s) return `<div class="nextup"><div><p>No planned objective with a known location left.</p>${time}</div></div>`;
-  const b = L.bearing(D.me, s.p), o = s.stop.o, h = Math.round(b.up), c = p.picks.find(x => x.q === s.stop.q), own = !c || mine(c, o), w = c ? doers(c, [o]) : [];
-  return `<div class="nextup"><div><p class="small dim">Next: ${esc(s.stop.q.name)}${w.length ? ` · ${own ? 'with' : 'for'} ${people(w)}` : ''}</p><p>${esc(o.text)}</p><p><b>${Math.round(b.meters)} m, ${b.dir}</b>${Math.abs(h) >= 4 ? `, ${Math.abs(h)} m ${h > 0 ? 'higher' : 'lower'}` : ''} · ${time}</p></div>${own ? `<button class="go" data-a="cnt" data-o="${o.id}" data-d="all">Done</button>` : ''}</div>`;
+  const b = L.bearing(D.me, s.p), fl = floorAt(key, s.p), o = s.stop.o, h = Math.round(b.up), c = p.picks.find(x => x.q === s.stop.q), own = !c || mine(c, o), w = c ? doers(c, [o]) : [];
+  return `<div class="nextup"><div><p class="small dim">Next: ${esc(s.stop.q.name)}${w.length ? ` · ${own ? 'with' : 'for'} ${people(w)}` : ''}</p><p>${esc(o.text)}</p><p><b>${Math.round(b.meters)} m, ${b.dir}</b>${Math.abs(h) >= 4 ? `, ${Math.abs(h)} m ${h > 0 ? 'higher' : 'lower'}` : ''}${fl && fl !== floorAt(key, D.me) ? `, ${esc(fl)}` : ''} · ${time}</p></div>${own ? `<button class="go" data-a="cnt" data-o="${o.id}" data-d="all">Done</button>` : ''}</div>`;
 }
 
-const box = (i, n, name, sub, off) => `<label class="item need ${off ? 'off' : ''}"><b>${n ? n + '×' : ''}</b>${icon(i)}<span>${name}<span class="small dim block">${sub}</span></span><input type="checkbox" data-a="take" data-i="${i}" ${off ? '' : 'checked'} title="${off ? 'Take it along again' : 'Leave it out of the plan'}"></label>`;
+const box = (i, n, name, sub, off) => `<label class="item need ${off ? 'off' : ''}"><b>${n ? num(n) + '×' : ''}</b>${icon(i)}<span>${name}<span class="small dim block">${sub}</span></span><input type="checkbox" data-a="take" data-i="${i}" ${off ? '' : 'checked'} title="${off ? 'Take it along again' : 'Leave it out of the plan'}"></label>`;
 /** Abgewaehlte Gegenstaende dieser Karte samt den Quests, die dadurch wegfallen. */
 function viewLack(lack) {
   const by = new Map(); for (const x of lack) by.set(x.item, (by.get(x.item) || new Set()).add(x.q.name)); if (!by.size) return '';
@@ -167,7 +172,7 @@ function viewLack(lack) {
 const orKey = x => (x.or.length ? `<br>or instead: ${x.or.map(i => esc(D.M.item(i))).join(', ')}` : '');
 /** Wie viele Gegenstaende nur fuer Quests von Mitspielern noetig sind: [Route, optionale Route]. */
 function mateCount(p) {
-  const count = l => squad.list.reduce((n, t) => { const picks = l.filter(c => !c.mine).flatMap(c => c.mates.filter(m => m.id === t.id).map(m => ({ q: c.q, parts: m.parts }))), k = L.packList({ key: p.key, picks }, t.prog || {}, new Set(t.without)); return n + k.keys.length + k.bring.length + k.gear.length; }, 0);
+  const count = l => squad.list.reduce((n, t) => { const picks = l.filter(c => !c.mine).flatMap(c => c.mates.filter(m => m.id === t.id).map(m => ({ q: c.q, parts: m.parts }))), k = L.packList({ key: p.key, picks }, t.prog || {}, new Set(t.without)); return n + k.keys.length + k.bring.length + k.gear.length + k.exit.length; }, 0);
   const a = count(p.picks); return [a, count([...p.picks, ...p.rest]) - a];
 }
 /** Einblendbar: was die Mitspieler auf dieser Karte brauchen. Bei Abschuessen mit Vorgaben zaehlen Ziel, Stand und alle erlaubten Waffen. */
@@ -180,7 +185,7 @@ function viewMates(p) {
   const gear = (g, m) => tile(g.id, 1, name(g.id), g.uses.map(({ q, o }) => `<div>${esc(q.name)}: ${esc(o.text)}${o.count > 1 ? ` <b>(${Math.min(o.count, m.prog[o.id] || 0)}/${o.count})</b>` : ''}</div>`).join('') + tag(g.uses.map(u => u.q.name)) + list(g));
   const block = m => {
     if (!m.q) return '<p class="small dim">Does not share quests.</p>'; const k = L.mateNeeds(D.M, m, p.key, planned), alt = x => (x.alt ? ` or ${many(x.alt, 'alternative', 'alternatives')}` : '');
-    const h = k.gear.map(g => gear(g, m)).join('') + k.keys.map(x => tile(x.id, 1, name(x.id), `Key for ${esc([...x.quests].join(', '))}${orKey(x)}${tag(x.quests)}`)).join('') + k.bring.map(x => tile(x.id, x.n, name(x.id), esc([...x.quests].join(', ')) + alt(x) + tag(x.quests))).join('');
+    const h = k.gear.map(g => gear(g, m)).join('') + k.keys.map(x => tile(x.id, 1, name(x.id), `Key for ${esc([...x.quests].join(', '))}${orKey(x)}${tag(x.quests)}`)).join('') + k.bring.map(x => tile(x.id, x.n, name(x.id), esc([...x.quests].join(', ')) + alt(x) + tag(x.quests))).join('') + k.exit.map(x => tile(x.id, num(x.n), name(x.id), tollSub(x) + tag(x.quests))).join('');
     return h ? `<div class="packlist">${h}</div>` : '<p class="small dim">Needs nothing special here.</p>';
   };
   return `<label class="row mates"><input type="checkbox" data-a="mprefc" data-k="mateItems" ${on ? 'checked' : ''}><span>Show what teammates need<span class="small dim block">Weapons, gear, keys and quest items for this map, including quests that work on any map.</span>${a + b && !on ? `<span class="small mark-warn block">Not listed above: ${many(a + b, 'item', 'items')} for teammates’ quests${b ? ` (${b} on the optional route)` : ''}.</span>` : ''}</span></label>${on ? all.map(m => `<h3>${dot(m)}${esc(m.name)}</h3>${block(m)}`).join('') : ''}`;
@@ -189,14 +194,17 @@ function viewMates(p) {
 function optionals(p, shown) {
   const skip = nextRaid().skip, ids = [...Object.keys(D.st).filter(id => D.st[id].s === 'active' && !skip[id]), ...[...p.picks, ...p.rest].filter(c => c.mine !== false).map(c => c.q.id)];
   const { pack, lack } = L.optionalNeeds(D.M, ids, D.prog, p.key, D.ctx.without), fresh = k => pack[k].filter(x => !shown.some(s => s[k].some(y => y.id === x.id)));
-  return { lack, html: viewPack(p, { ...pack, keys: fresh('keys'), gear: fresh('gear') }, true) };
+  return { lack, html: viewPack(p, { ...pack, keys: fresh('keys'), gear: fresh('gear'), exit: fresh('exit') }, true) };
 }
 function viewPack(p, k, optional) {
   const access = optional || D.ctx.without.has(D.M.info[p.key].accessKeys[0]) ? [] : D.M.info[p.key].accessKeys, row = (i, sub, n = 1) => box(i, n, esc(D.M.item(i)), sub);
   const h = (access.length ? row(access[0], 'Map access' + (access.length > 1 ? `, or ${access.length - 1} alternatives` : '')) : '')
     + k.keys.map(x => row(x.id, 'Key for ' + esc([...x.quests].join(', ')) + (x.later?.length ? `<br>Optional route: ${esc(x.later.join(', '))}` : '') + orKey(x))).join('')
     + k.bring.map(x => row(x.id, esc([...x.quests].join(', ')) + (x.alt ? `, ${x.alt} alternatives` : ''), x.n)).join('')
-    + k.gear.map(g => box(g.id, 1, esc(D.M.item(g.id)) + (g.list.length > 1 ? ` <span class="dim" title="${esc(g.list.map(i => D.M.item(i)).join(', '))}">or ${many(g.list.length - 1, 'other', 'others')}</span>` : ''), `${{ weapon: 'Weapon', item: 'Wear', attachment: 'Attachment' }[g.kind]} for ${esc([...new Set(g.uses.map(u => u.q.name))].join(', '))}`)).join('');
+    + k.gear.map(g => box(g.id, 1, esc(D.M.item(g.id)) + (g.list.length > 1 ? ` <span class="dim" title="${esc(g.list.map(i => D.M.item(i)).join(', '))}">or ${many(g.list.length - 1, 'other', 'others')}</span>` : ''), `${{ weapon: 'Weapon', item: 'Wear', attachment: 'Attachment' }[g.kind]} for ${esc([...new Set(g.uses.map(u => u.q.name))].join(', '))}`)).join('')
+    + k.exit.map(x => box(x.id, x.n, esc(D.M.item(x.id)), tollSub(x))).join('')
+    // Den Ausgang verlangt nur eine Quest eines Mitspielers: Wer mitgeht, braucht die Sachen auch.
+    + (!optional && p.exit && !p.exit.quests.length && p.picks.some(c => c.parts.length || c.mates.some(m => m.parts.some(x => L.isExit(x.o)))) ? tollAt(p.key, p.exit.p).filter(t => !k.exit.some(x => x.id === t.id)).map(t => `<div class="item need mate"><b>${num(t.n)}×</b>${icon(t.id)}<div>${esc(D.M.item(t.id))}<div class="small dim">${tollSub({ ...t, quests: new Set(p.exit.mates.map(q => q.name)) })}<div class="mark-warn">Quest of a teammate, if you leave together</div></div></div></div>`).join('') : '');
   return h;
 }
 

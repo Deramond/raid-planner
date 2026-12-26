@@ -14,6 +14,33 @@ const FIX = {
   '61a61c085d06a344766f3a29': { maps: ['lighthouse', 'ground-zero', 'reserve', 'shoreline', 'streets-of-tarkov'] }, // Counteraction: Reserve fehlt
   '5979ef7986f77431307dc514': { keysOf: '5979ef4586f77431307dc513' }, // Golden Swag: beide Ziele in Zimmer 303
 };
+/** Was ein Ausgang ausser dem in den Daten genannten Preis verlangt (Wiki): items je Gruppe eines, note als Hinweis. Schluessel ist der interne Name. */
+const GREEN = { items: [['6217726288ed9f0845317459', '62389aaba63f32501b1b444f']], note: 'fire it inside the flare area' }, CLIMB = { items: [['5c0126f40db834002a125382'], ['5c12688486f77426843c7d32']], note: 'no body armor allowed' };
+const EXIT_NEEDS = {
+  ex_customs_pmc_flare: GREEN, wood_sniper_exit: GREEN, ex_interchange_pmc_sniper: GREEN, E9_sniper: GREEN, Sniper_exit: GREEN, Heli: GREEN,
+  Alpinist: CLIMB, Alpinist_light: CLIMB, RedRebel_alp: CLIMB,
+  ex_customs_pmc_zb1013: { items: [['6aa2f6565d82e97ee9076820']] }, ex_interchange_pmc_saferoom: { items: [['5e42c81886f7742a01529f57']] }, 'Gate m': { items: [['5448ba0b4bdc2d02308b456c']] }, Cellars: { items: [['5448ba0b4bdc2d02308b456c']] },
+  'V-Ex_light': { name: 'Road to Military Base V-Ex', like: ['shoreline', 'Shorl_V-Ex'] }, // fehlt bei tarkov.dev; laut Wiki gleicher Preis wie auf Shoreline
+};
+const LABS = [['5c94bbff86f7747ee735c08f']], TRANSIT_NEEDS = { 5: LABS, 14: LABS, 43: [['679b9819a2f2dd4da9023512']], 51: [['6a8c4c7999baf8bd5802f7fe']] }; // Zugangskarten und Reparatursatz
+const CASH = ['5449016a4bdc2d6f028b456f', '569668774bdc2da2298b4568'];
+/** Gegenstaende fuer einen Ausgang oder Uebergang: [{ id, or, n, note, ext | transit | name }]. */
+export function exitNeeds(e) {
+  if (!e) return []; if (e.description) return (TRANSIT_NEEDS[e.id] || []).map(l => ({ id: l[0], or: l.slice(1), n: 1, note: '', transit: e.description }));
+  const n = (e.name || '').trim(), x = EXIT_NEEDS[n] || {}, pay = e.transferItem && [e.transferItem.item, e.transferItem.count], to = x.name ? { name: x.name } : { ext: e.name };
+  return [...(pay ? [{ id: pay[0], or: [], n: pay[1], note: /V-?Ex/i.test(n) || CASH[0] === pay[0] ? 'the price depends on your Scav karma' : '', ...to }] : []), ...(x.items || []).map(l => ({ id: l[0], or: l.slice(1), n: 1, note: x.note || '', ...to }))];
+}
+/** Ausgang (nicht die der Scavs) oder Uebergang an diesem Ort; bei mehreren der mit diesem Namen, sonst der naechste. */
+export function exitAt(info, p, name) {
+  const d = e => Math.hypot(e.position.x - p.x, e.position.z - p.z, (e.position.y - p.y) || 0), l = [...info.extracts || [], ...info.transits || []].filter(e => e.position && e.faction !== 'scav' && Math.hypot(e.position.x - p.x, e.position.z - p.z) < 5).sort((a, b) => d(a) - d(b));
+  return (name && l.find(e => e.name?.trim() === name)) || l[0] || null;
+}
+/** Je Karte, was der verlangte Ausgang kostet. Ohne festen Ausgang nichts. */
+function tolls(o, maps, at, info) {
+  const out = {}; if (o.type !== 'extract') return out; const n = (o.exitName || '').trim();
+  for (const k of maps) { const p = at[k]; if (!info[k]) continue; const l = exitNeeds(p?.length === 1 ? exitAt(info[k], p[0], n) : n && !p?.length ? { name: n, transferItem: info[EXIT_NEEDS[n]?.like?.[0]]?.extracts.find(e => e.name === EXIT_NEEDS[n].like[1])?.transferItem } : null); if (l.length) out[k] = l; }
+  return out;
+}
 const KEY_NEAR = 100; // Meter; ein Schloss weiter weg gehoert nicht zu diesem Ziel
 const keySets = l => (l || []).map(a => [a].flat().map(k => k?.id || k).filter(k => typeof k === 'string')).filter(a => a.length);
 
@@ -77,11 +104,12 @@ export function buildModel(raw, text, mapsRaw) {
         const xs = l.map(p => p.x), zs = l.map(p => p.z); if (Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) < AREA_FROM && o.type !== 'shoot') continue;
         const a = areas[r.key] ||= []; if (!a.some(b => b[0].x === l[0].x && b[0].z === l[0].z)) a.push(l.map(p => ({ x: p.x, z: p.z })));
       }
+      const extra = maps.length < ANYWHERE_FROM ? extraPoints(o, maps, points, info, mapById, text(o.id, '')) : {};
       const bring = o.type === 'mark' ? [o.markerItem || (o.items || [])[0]] : o.type === 'plantItem' ? o.items || [] : o.type === 'useItem' ? o.useAny || [] : [];
       q.objectives.push({
         id: o.id, type: o.type, text: text(o.id, o.type), count: o.count > 0 ? o.count : 1, optional: !!o.optional,
         raid: RAID_TYPES.has(o.type), item: ITEM_TYPES.has(o.type), hard: HARD_TYPES.has(o.type),
-        areas, extra: maps.length < ANYWHERE_FROM ? extraPoints(o, maps, points, info, mapById, text(o.id, '')) : {}, task: o.task || null, status: o.status || [], trader: o.trader || null, level: o.level || 0,
+        areas, extra, toll: tolls(o, maps, { ...extra, ...points }, info), task: o.task || null, status: o.status || [], trader: o.trader || null, level: o.level || 0,
         need,
         maps, anywhere: RAID_TYPES.has(o.type) && (!maps.length || maps.length >= ANYWHERE_FROM),
         night: refs.length > 0 && refs.every(r => r.night), points, bring: bring.filter(Boolean),
@@ -360,6 +388,7 @@ export function route(stops, from) {
 function lacks(o, key, info, without) {
   if (!without?.size) return null; if (without.has(info.accessKeys[0])) return info.accessKeys[0];
   for (const alt of o.need?.[key] || []) if (without.has(alt[0])) return alt[0];
+  for (const t of o.toll?.[key] || []) if (without.has(t.id)) return t.id;
   for (const i of [o.bring?.[0], ...gearOf(o).map(g => g.list[0])]) if (i && without.has(i)) return i;
   return null;
 }
@@ -514,7 +543,7 @@ export function planSeries(ctx, base, prof, goal, pins, keys, n) {
 
 /** Was vor dem Raid eingepackt werden muss. */
 export function packList(plan, prog, without) {
-  const bring = new Map(), keys = new Map(), gear = new Map();
+  const bring = new Map(), keys = new Map(), gear = new Map(), exit = new Map();
   for (const c of plan.picks) {
     if (c.mine === false) continue; // Quests der Mitspieler: die packen selbst
     for (const { o } of c.parts) {
@@ -523,10 +552,12 @@ export function packList(plan, prog, without) {
         e.n += left(o, prog); e.quests.add(c.q.name); bring.set(id, e);
       }
       for (const g of gearOf(o)) { const k = g.list.join(), e = gear.get(k) || { ...g, id: g.list[0], uses: [] }; e.uses.push({ q: c.q, o }); gear.set(k, e); }
+      // Den Ausgang nimmt man einmal, auch wenn ihn mehrere Quests verlangen.
+      for (const t of o.toll?.[plan.key] || []) { const e = exit.get(t.id) || { ...t, quests: new Set() }; e.n = Math.max(e.n, t.n); e.quests.add(c.q.name); exit.set(t.id, e); }
       for (const alt of o.need?.[plan.key] || []) if (!without?.has(alt[0])) { const e = keys.get(alt[0]) || { id: alt[0], or: alt.slice(1), quests: new Set() }; e.quests.add(c.q.name); keys.set(alt[0], e); }
     }
   }
-  return { bring: [...bring.values()], keys: [...keys.values()], gear: [...gear.values()] };
+  return { bring: [...bring.values()], keys: [...keys.values()], gear: [...gear.values()], exit: [...exit.values()] };
 }
 
 /** Gegenstaende fuer optionale Ziele der Quests ids auf dieser Karte. Sie werden nie eingeplant; pack sind die mitgenommenen, lack die abgewaehlten. */
