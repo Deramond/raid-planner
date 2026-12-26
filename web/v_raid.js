@@ -1,11 +1,11 @@
 // Ansicht "Naechster Raid": Rangliste, Karte mit nummerierten Orten, Route, Packliste, Live-Position.
 import * as L from './logic.js';
-import { S, D, ui, per, mode, mpref, shots, save, story, squad, mateOf, teamList, elsewhere, nextRaid, MAPPREFS } from './core.js';
+import { S, D, ui, per, mode, mpref, pref, edit, gymDue, shots, save, story, squad, mateOf, teamList, elsewhere, nextRaid, MAPPREFS } from './core.js';
 import { MAPS } from './maps.js';
 import { mountMap, pinColor, PALETTES, typeName, floorAt } from './mapview.js';
 import { chapterPhase, activeSteps, gameClock } from './progress.js';
 import * as G from './v_figs.js';
-import { $, esc, many, num, when, icon, objRow, star, questInfo, traderName, avatar, ext, opt, badge, mateRow, agoTag, ago, dot, STATUS } from './ui.js';
+import { $, esc, many, num, when, icon, objRow, star, questInfo, traderName, avatar, ext, opt, badge, mateRow, agoTag, ago, dot, toast, STATUS } from './ui.js';
 
 const planOf = key => (D.live?.key === key && D.livePlan) || D.rank.find(r => r.key === key);
 const shown = q => !mpref('hide').includes(q.id);
@@ -116,7 +116,7 @@ export function view() {
     <span class="small dim">In game <span id="clock">${clock.join(' or ')}</span> · ${info.minutes} min${info.players ? ` · ${esc(info.players)} players` : ''}${goon && Date.now() - goon < 6048e5 ? ` · Goons last seen ${when(goon)}` : ''}${srv ? ` · Server ${esc(S.prefs.privacy ? srv.split('-')[0] : srv.split(' ')[0])}` : ''}</span>
     <span class="facts"><span><b>${p.picks.length}</b> quests${theirs ? ` (${theirs} of teammates)` : ''}${p.rest.length ? ` + ${p.rest.length} optional` : ''}</span><span><b>${p.finishes.length}</b> completable</span><span><b>≈ ${Math.round(p.minutes + way.minutes)}</b> min</span><span><b>${num(Math.round(p.route.meters + way.extra))}</b> m</span>${way.figs.length ? `<span><b>${way.figs.length}</b> figurine spots</span>` : ''}</span></div>
   <div class="plan ${side ? '' : 'wide'}" ${mpref('tall') ? `style="--mh:${mpref('tall')}px"` : ''}>
-    <section>${viewMe(p, key)}<div class="map" id="map"></div><div class="mapsize" id="mapsize" role="separator" aria-orientation="horizontal" aria-label="Map height" aria-valuemin="${TALL[0]}" aria-valuemax="${TALL[1]}" tabindex="0" title="Drag to resize the map, double-click for the default size"></div><div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, { ...pack, keys: pack.keys.map(x => ({ ...x, later: twice.get(x.id) })) }) || '<p class="dim">Nothing special needed.</p>'}</div>${figKeys.length ? `<h3 class="dim">For the figurine route</h3><div class="packlist">${figKeys.map(x => box(x.id, 1, esc(D.M.item(x.id)), 'Key for ' + esc(x.spots.join('; ')))).join('')}</div>` : ''}${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${extra.html ? `<h3 class="dim">Optional objectives</h3><p class="small dim">Not needed to complete the quest and not part of the route.</p><div class="packlist">${extra.html}</div>` : ''}${viewLack([...p.lack, ...extra.lack, ...figs.lack])}${viewMates(p)}</div>${legend(p)}</section>
+    <section>${viewGym()}${viewMe(p, key)}<div class="map" id="map"></div><div class="mapsize" id="mapsize" role="separator" aria-orientation="horizontal" aria-label="Map height" aria-valuemin="${TALL[0]}" aria-valuemax="${TALL[1]}" tabindex="0" title="Drag to resize the map, double-click for the default size"></div><div class="panel pack"><h2>Required items</h2><p class="small dim">Uncheck what you do not have or do not take. The route then leaves out what needs it.</p><div class="packlist">${viewPack(p, { ...pack, keys: pack.keys.map(x => ({ ...x, later: twice.get(x.id) })) }) || '<p class="dim">Nothing special needed.</p>'}</div>${figKeys.length ? `<h3 class="dim">For the figurine route</h3><div class="packlist">${figKeys.map(x => box(x.id, 1, esc(D.M.item(x.id)), 'Key for ' + esc(x.spots.join('; ')))).join('')}</div>` : ''}${more ? `<h3 class="dim">For the optional route</h3><div class="packlist">${more}</div>` : ''}${extra.html ? `<h3 class="dim">Optional objectives</h3><p class="small dim">Not needed to complete the quest and not part of the route.</p><div class="packlist">${extra.html}</div>` : ''}${viewLack([...p.lack, ...extra.lack, ...figs.lack])}${viewMates(p)}</div>${legend(p)}</section>
     <button class="sidebtn" data-a="side" aria-expanded="${side}" title="${side ? 'Hide the quest menu' : 'Show the quest menu'}">${side ? '›' : `<span>‹ Quests (${p.picks.length + p.rest.length})</span>`}</button>
     <aside class="side" data-m="${key}" ${side ? '' : 'hidden'}>
       <div class="goal"><span class="seg">${[['unlock', 'Unlock quests'], ['xp', 'Experience'], ['kappa', 'Kappa']].map(([k, n]) => `<button data-a="goal" data-g="${k}" class="${S.goal === k ? 'on' : ''}" aria-pressed="${S.goal === k}">${n}</button>`).join('')}</span><label class="small"><input type="checkbox" data-a="avail" ${S.available ? 'checked' : ''}> Include quests not accepted yet</label>${G.viewFigs(p, key, way, gs)}</div>
@@ -158,6 +158,10 @@ function legend(p) {
 }
 export const mapPrefs = () => Object.fromEntries(Object.keys(MAPPREFS).map(k => [k, mpref(k)]));
 
+function viewGym() {
+  if (!gymDue()) return ''; const t = S.gym[mode()]?.t;
+  return `<div class="gym" role="status"><p><b>Time for the gym!</b> <span>${t ? `Last workout ${when(t)}, the muscle pain should be gone.` : 'Train in your hideout if you have no muscle pain.'}</span></p><span class="nowrap"><button data-a="gym" title="Reminds you again in ${pref('gymHours')} hours, adjustable in the settings">I trained</button><button data-a="gymlater" title="Hides this reminder for 2 hours">Later</button></span></div>`;
+}
 function viewMe(p, key) {
   if (D.live?.key !== key) return '';
   if (!D.me) return `<div class="nextup"><p>${shots.ok ? 'Press the screenshot key in raid and your position appears on the map.' : 'No screenshot folder found. You can set it in the settings.'}</p></div>`;
@@ -258,6 +262,7 @@ export function mount() {
 
 export const act = {
   ...G.act,
+  gym: (d, el, r) => { edit('Gym workout', [['gym', 't', Date.now()]], false); toast(`Workout noted, next reminder in ${pref('gymHours')} hours`, true); r('save'); }, gymlater: (d, el, r) => { per('gym').later = Date.now() + 72e5; r('save'); },
   rskip: (d, el, r) => { ui.map = raidKey(); nextRaid().skip[d.q] = Date.now(); ui.pop = null; r('calc'); }, rback: (d, el, r) => { const n = nextRaid(); if (d.q) delete n.skip[d.q]; else n.skip = {}; r('calc'); },
   side: (d, el, r) => { S.map.side = !mpref('side'); r('save'); }, starts: (d, el, r) => { S.map.start = !mpref('start'); r('save'); },
   sstart: (d, el, r) => { ui.map = d.m; S.map.start = true; const g = startsHere(d.m).find(x => (d.i ? x.id === d.i : x.c.id === d.c)); ui.pop = g ? { id: g.id, n: g.n, p: g.p, map: d.m } : null; r('tab', 'raid'); },

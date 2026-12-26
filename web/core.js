@@ -9,7 +9,7 @@ export const PREFS = {
   privacy: false, wiki: 'fandom', start: 'raid',
   labels: true, xp: true, rewards: true, prev: true, next: true, collapsed: false, foldDone: true, fail: false, statusTabs: ['active', 'available', 'locked', 'done', 'failed'],
   gateTraders: true, hStations: true, hSkills: true, hTraders: true,
-  autoMap: 'start', search: 'ctrl+k', undo: 'ctrl+z',
+  autoMap: 'start', search: 'ctrl+k', undo: 'ctrl+z', gym: true, gymHours: '24',
 };
 export const MAPPREFS = { layers: { pmc: true, shared: true }, loot: [], names: true, color: 'plan', palette: 'okabe', zoomSpeed: 1, panSpeed: 1, zone: 0.24, tips: 'normal', cursor: false, meSize: 40, meStyle: 'arrow', story: true, start: false, side: true, rest: true, figs: false, figsOff: [], figMax: 0, hide: [], colors: {}, team: false, mateItems: false, tall: 0 };
 
@@ -18,7 +18,7 @@ export const S = {
   rev: 0, ui: 'en', goal: 'unlock', lang: 'en', faction: '', edition: 1, name: '', hidden: [], available: true, mode: null, setup: false,
   level: {}, traders: {}, rep: {}, skills: {}, manual: {}, prog: {}, hide: {}, parts: {}, story: {}, skip: {},
   pins: {}, hiddenQ: {}, ach: {}, since: {}, run: {}, prestige: {}, prestigeAt: {}, archive: {}, journal: {},
-  next: {}, without: {}, prefs: {}, map: {}, view: {}, presets: [], team: [], room: {}, perks: [], logPause: 0, logSkip: [], logAccount: '', clock: {},
+  next: {}, without: {}, gym: {}, prefs: {}, map: {}, view: {}, presets: [], team: [], room: {}, perks: [], logPause: 0, logSkip: [], logAccount: '', clock: {},
 };
 /** Gehoert zu einem Durchlauf und wird beim Prestige oder Neustart archiviert und geleert. */
 export const RUNKEYS = ['manual', 'prog', 'traders', 'rep', 'skills', 'hide', 'parts', 'story', 'skip'];
@@ -44,6 +44,8 @@ export const per = (k, d = {}) => (S[k][mode()] ??= d);
 /** Auswahl fuer den naechsten Raid: skip { Quest: Zeit }, exit { Karte: [Ausgang, Zeit] }. */
 export const nextRaid = () => { const n = per('next'); n.skip ??= {}; n.exit ??= {}; n.figs ??= {}; return n; };
 export const pref = k => S.prefs[k] ?? PREFS[k];
+/** Faellig, sobald der Muskelkater vom letzten Training vorbei ist. Das Spiel schreibt Training nicht in die Logs, daher zaehlt der eigene Klick. */
+export const gymDue = (now = Date.now()) => { const g = S.gym[mode()] || {}; return !!pref('gym') && !D.live && now >= Math.max((g.t || 0) + pref('gymHours') * 36e5, g.later || 0); };
 export const mpref = k => S.map[k] ?? MAPPREFS[k];
 export const left = L.left;
 
