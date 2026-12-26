@@ -7,11 +7,12 @@ const ITEM_TYPES = new Set(['giveItem', 'findItem', 'sellItem']);
 const HARD_TYPES = new Set(['traderLevel', 'traderStanding', 'skill', 'globalVariable', 'taskStatus', 'buildWeapon', 'sellItem']);
 const ANYWHERE_FROM = 6; // ab so vielen Karten gilt ein Ziel als "ueberall machbar"
 
-/** Fehler in den Quest-Daten, mit dem Wiki abgeglichen. maps: richtige Karten, keysOf: gleiche Schluessel wie dieses Ziel. */
+/** Fehler in den Quest-Daten, mit dem Wiki abgeglichen. maps: richtige Karten, keysOf: gleiche Schluessel wie dieses Ziel, say: Ersetzungen im englischen Text. */
 const FIX = {
   '5b478f6886f774464201225a': { maps: ['factory'] }, // Vitamins: Behaelter liegt nur noch auf Factory
   '675c1cf4a757ddd00404f0a6': { maps: ['customs'] }, // Work Smarter
   '61a61c085d06a344766f3a29': { maps: ['lighthouse', 'ground-zero', 'reserve', 'shoreline', 'streets-of-tarkov'] }, // Counteraction: Reserve fehlt
+  '64f5deac39e45b527a7c4235': { maps: ['streets-of-tarkov', 'shoreline', 'ground-zero'], say: [['20 PMCs', '10 PMCs'], ['Lighthouse, Customs, or Reserve', 'Streets of Tarkov, Shoreline, or Ground Zero']] }, // Job for a Patriot
   '5979ef7986f77431307dc514': { keysOf: '5979ef4586f77431307dc513' }, // Golden Swag: beide Ziele in Zimmer 303
 };
 /** Was ein Ausgang ausser dem in den Daten genannten Preis verlangt (Wiki): items je Gruppe eines, note als Hinweis. Schluessel ist der interne Name. */
@@ -107,7 +108,7 @@ export function buildModel(raw, text, mapsRaw) {
       const extra = maps.length < ANYWHERE_FROM ? extraPoints(o, maps, points, info, mapById, text(o.id, '')) : {};
       const bring = o.type === 'mark' ? [o.markerItem || (o.items || [])[0]] : o.type === 'plantItem' ? o.items || [] : o.type === 'useItem' ? o.useAny || [] : [];
       q.objectives.push({
-        id: o.id, type: o.type, text: text(o.id, o.type), count: o.count > 0 ? o.count : 1, optional: !!o.optional,
+        id: o.id, type: o.type, text: (fix.say || []).reduce((s, [a, b]) => s.replace(a, b), text(o.id, o.type)), count: o.count > 0 ? o.count : 1, optional: !!o.optional,
         raid: RAID_TYPES.has(o.type), item: ITEM_TYPES.has(o.type), hard: HARD_TYPES.has(o.type),
         areas, extra, toll: tolls(o, maps, { ...extra, ...points }, info), task: o.task || null, status: o.status || [], trader: o.trader || null, level: o.level || 0,
         need,
