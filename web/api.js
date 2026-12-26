@@ -57,7 +57,7 @@ export async function useFolder(kind, h) {
 export async function regrant() { for (const k of ['logs', 'shots']) if (folders[k] === 'ask') { try { await handles[k].requestPermission({ mode: 'read' }); } catch { /* bleibt auf ask */ } await check(k); } return folders.logs !== 'ask' && folders.shots !== 'ask'; }
 
 /* ---------- Logs ---------- */
-let sessions = null, lastLogs = null;
+let sessions = null, lastLogs = null, checked = false;
 const KINDS = [/application_.*\.log$/, /push-notifications_.*\.log$/, /backend_.*\.log$/];
 async function readLogs() {
   await load(); if (folders.logs === 'ok') await check('logs');
@@ -67,7 +67,8 @@ async function readLogs() {
   for await (const [n, h] of handles.logs.entries()) if (h.kind === 'directory' && n.startsWith('log_')) dirs.push([n, h]);
   dirs.sort((a, b) => sessionTime(b[0]) - sessionTime(a[0]));
   for (const [i, [n, h]] of dirs.entries()) {
-    if (sessions[n] && i >= 3) continue; // nur die juengsten Ordner wachsen noch
+    // Nur die juengsten Ordner wachsen noch. Beim ersten Lesen alle pruefen: Einer koennte seit dem letzten Besuch weitergewachsen sein.
+    if (sessions[n] && i >= 3 && checked) continue;
     try {
       const files = [[], [], []]; for await (const [f, x] of h.entries()) { const k = KINDS.findIndex(r => r.test(f)); if (k >= 0 && x.kind === 'file') files[k].push([f, await x.getFile()]); }
       files.forEach(l => l.sort((a, b) => (a[0] < b[0] ? -1 : 1))); const mark = files.flat().map(x => x[1].size).join(); if (sessions[n]?.mark === mark) continue;
@@ -75,7 +76,7 @@ async function readLogs() {
       sessions[n] = { ...parseLogs(app, push, back), v: n.split('_').pop(), mark }; dirty = true;
     } catch (e) { if (e.name === 'NotAllowedError') { await check('logs'); return readLogs(); } } // Datei gerade gesperrt: naechstes Mal
   }
-  const list = dirs.map(d => sessions[d[0]]).filter(Boolean).reverse(), by = (k, t) => list.flatMap(s => s[k]).sort((a, b) => a[t] - b[t]);
+  checked = true; const list = dirs.map(d => sessions[d[0]]).filter(Boolean).reverse(), by = (k, t) => list.flatMap(s => s[k]).sort((a, b) => a[t] - b[t]);
   const out = JSON.stringify({ ok: true, dir: handles.logs.name, sessions: list.length, mode: list.map(s => s.mode).filter(Boolean).pop() || null, events: list.flatMap((s, i) => s.events.map(e => ({ ...e, s: i }))).sort((a, b) => a.t - b.t), raids: by('raids', 'load'), prestiges: by('prestiges', 't'), list: list.map(s => ({ v: s.v, a: s.account, n: s.events.length })) });
   if (dirty) { await put('sessions', sessions); await put('logs', out); } return lastLogs = out;
 }
