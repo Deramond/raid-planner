@@ -41,6 +41,18 @@ export const FIGS = {
 export const imgUrl = (f, w) => `https://static.wikia.nocookie.net/escapefromtarkov_gamepedia/images/${encodeURI(f).replace(/#/g, '%23').replace(/'/g, '%27')}/revision/latest${w ? '/scale-to-width-down/' + w : ''}`;
 export const imgPage = f => 'https://escapefromtarkov.fandom.com/wiki/File:' + encodeURIComponent(f.split('/').slice(2).join('/'));
 
+/** Gebaeude mit mehreren Fundorten teilen sich eine Markierung: [Name, x1, z1, x2, z2, hoechstens diese Hoehe]. */
+export const BUILDINGS = {
+  customs: [['Three-story dorms', 165, 145, 200, 190], ['Two-story dorms', 220, 125, 240, 168], ['Big red building', -215, -131, -195, -90], ['Industrial plant', 246, -80, 280, 0], ['Scav base', 190, -130, 210, -95]],
+  reserve: [['Underground bunker', -125, 10, -100, 40, -8], ['White Knight', 70, -40, 95, 0]],
+  lighthouse: [['Black (southern) chalet', -140, 75, -100, 115], ['Water treatment building 1', 25, -660, 60, -625], ['Bunkhouses at the Southern Road', -245, 410, -200, 430]],
+  woods: [['Bunker under the mountain', -280, -420, -260, -400]],
+  shoreline: [['Health Resort, admin building', -270, -155, -235, -143]],
+  factory: [['Office building', 10, 35, 35, 45]],
+  'ground-zero': [['Capital Insight', 105, 280, 118, 302], ['Tarbank', 45, 130, 60, 155]],
+  interchange: [['Power station', -210, -365, -195, -340]],
+};
+
 export const FIGSPOTS = {
   'customs': [
     { p: { x: 418, y: 2, z: 38 }, near: true, hint: 'New gas station, cabinet in the back left room. If the door is locked: gas station storage room key', figs: { elvis: ['7/72/Elvisvista_figurine_Customs_new_gas.png'], prapor: ['7/70/Prapor_figurine_Customs_new_gas.png'] } },

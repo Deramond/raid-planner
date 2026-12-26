@@ -164,7 +164,7 @@ function viewMe(p, key) {
   const s = wayOf(p, key).order[0], time = `<span class="small dim">As of ${new Date(D.me.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}, in game ${D.me.clock}</span>`;
   if (!s) return `<div class="nextup"><div><p>No planned objective with a known location left.</p>${time}</div></div>`;
   const b = L.bearing(D.me, s.p), fl = floorAt(key, s.p), o = s.stop.o, h = Math.round(b.up), where = `<p><b>${Math.round(b.meters)} m, ${b.dir}</b>${Math.abs(h) >= 4 ? `, ${Math.abs(h)} m ${h > 0 ? 'higher' : 'lower'}` : ''}${fl && fl !== floorAt(key, D.me) ? `, ${esc(fl)}` : ''} · ${time}</p>`;
-  if (s.stop.fig) return `<div class="nextup"><div><p class="small dim">Next: figurine spot</p><p>${esc(s.stop.fig.hint)}</p>${where}</div><button class="go" data-a="fseen" data-f="${esc(s.stop.fig.id)}">Checked</button></div>`;
+  if (s.stop.fig) return `<div class="nextup"><div><p class="small dim">Next: ${many(s.stop.fig.spots.length, 'figurine spot', 'figurine spots')}</p><p>${esc(s.stop.fig.hint)}</p>${where}</div><button class="go" data-a="fseen" data-f="${esc(s.stop.fig.id)}">Checked</button></div>`;
   const c = p.picks.find(x => x.q === s.stop.q), own = !c || mine(c, o), w = c ? doers(c, [o]) : [];
   return `<div class="nextup"><div><p class="small dim">Next: ${esc(s.stop.q.name)}${w.length ? ` · ${own ? 'with' : 'for'} ${people(w)}` : ''}</p><p>${esc(o.text)}</p>${where}</div>${own ? `<button class="go" data-a="cnt" data-o="${o.id}" data-d="all">Done</button>` : ''}</div>`;
 }

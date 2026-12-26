@@ -9,7 +9,8 @@ import { convert, wikiTitle } from './wiki.js';
 import * as R from './relay.js';
 import { clean } from './team.js';
 import * as K from './crafts.js';
-import { FIGS, FIGSPOTS, CLASSES, imgUrl } from './figurines.js';
+import { FIGS, FIGSPOTS, CLASSES } from './figurines.js';
+import { placesOf, spotsOf } from './v_figs.js';
 import { parseLogs, sessionTime, SHOT } from './logparse.js';
 const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'OK    ' : 'FEHLER'} ${n} ${c ? '' : x}`);
 const map = (id, n) => ({ id, normalizedName: n, raidDuration: 40, bosses: [], extracts: [] });
@@ -195,6 +196,8 @@ for (const mode of ['regular', 'pve']) {
       const [a, b] = MAPS[k].bounds.map(c => project(k, ...c)), [x, y] = project(k, s.p.x, s.p.z); if (x < Math.min(a[0], b[0]) || x > Math.max(a[0], b[0]) || y < Math.min(a[1], b[1]) || y > Math.max(a[1], b[1])) bad.push(k + ': außerhalb: ' + s.hint);
     }
     const ids = Object.values(FIGS); ok(`${mode}: Figuren-Fundorte sind gültig (${n} Orte, ${pics} Bilder)`, !bad.length && n > 120 && pics > 300 && ids.every(f => t.data.tasks && CLASSES[f[1]] && /^[0-9a-f]{24}$/.test(f[2])) && new Set(ids.map(f => f[2])).size === ids.length, bad.join(' | ')); }
+  { const l = placesOf('customs', spotsOf('customs')), n = h => l.find(g => g.hint === h)?.spots.length, lone = Object.keys(FIGSPOTS).flatMap(k => placesOf(k, spotsOf(k).filter(s => s.p)).filter(g => g.building && g.spots.length < 2).map(g => k + ' ' + g.hint)), sum = Object.keys(FIGSPOTS).every(k => placesOf(k, spotsOf(k)).reduce((m, g) => m + g.spots.length, 0) === FIGSPOTS[k].length);
+    ok(`${mode}: Figuren je Gebäude zusammengefasst`, n('Three-story dorms') === 10 && n('Two-story dorms') === 5 && !lone.length && sum, [n('Three-story dorms'), n('Two-story dorms'), l.length, ...lone].join()); }
   { const P = (x, z) => ({ x, y: 0, z }), st = (id, p, type = 'visit') => ({ o: { id, type }, q: {}, points: [p] }), way = L.route([st('a', P(0, 0)), st('b', P(100, 0)), st('e', P(200, 0), 'extract')], P(-50, 0)).order, F1 = st('f1', P(50, 5), 'figurine'), F2 = st('f2', P(100, 300), 'figurine'), ids = r => r.order.map(s => s.stop.o.id).join();
     const real = FIGSPOTS.customs.filter(s => s.p).map(s => ({ o: { type: 'figurine' }, points: [s.p] })), len = l => L.withFigures([], l).extra, full = len(real), part = [2, 3, 5].map(n => len(real.filter((_, i) => i % n))); ok(`${mode}: weniger Fundorte, kürzerer Weg`, part.every(x => x < full * 1.05), [full, ...part].map(Math.round).join());
     const a = L.withFigures(way, [F1, F2], P(-50, 0)), b = L.withFigures(way, [F1, F2], P(-50, 0), 50), c = L.withFigures([], [F1, F2]), d = L.withFigures(way, [], P(-50, 0));

@@ -127,11 +127,11 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     for (const n of notes) add('pin story', n.p, '✦', n.title, 'button');
     for (const o of others) add('pin other', o.p, '', o.title, 'button', o.color);
     // Weitere moegliche Orte desselben Ziels tragen dieselbe Nummer, nur blasser.
-    for (const g of seen()) for (const [i, p] of [...g.alts, g.p].entries()) { const main = i === g.alts.length, n = add(`pin num ${g.kind}${main ? '' : ' alt'}`, p, g.n, g.title, 'button', g.color); nodes[nodes.length - 1].g = main ? g : null; if (g.kind === 'kill') n.innerHTML = GUN; if (g.ring) { n.style.setProperty('--ring', g.ring); n.classList.add('ring'); } n.onclick = () => openPop({ id: g.id, q: g.q?.id, n: g.n, p }); }
+    for (const g of seen()) for (const [i, p] of [...g.alts, g.p].entries()) { const main = i === g.alts.length, n = add(`pin num ${g.kind}${main ? '' : ' alt'}`, p, g.n, g.title, 'button', g.color); nodes[nodes.length - 1].g = main ? g : null; if (g.kind === 'kill') n.innerHTML = GUN; if (g.count > 1) n.dataset.count = '×' + g.count; if (g.ring) { n.style.setProperty('--ring', g.ring); n.classList.add('ring'); } n.onclick = () => openPop({ id: g.id, q: g.q?.id, n: g.n, p }); }
     shade();
   };
   // Ziele auf anderen Etagen abblenden; bei bekannter Position hoeher oder tiefer anzeigen.
-  const shade = () => { for (const { n, f } of crew) n.querySelector('.fl').textContent = floors.length && (floorOf(floors, f.me)?.n || null) !== mem.floor ? ' · ' + floorName(floorOf(floors, f.me)) : ''; for (const x of nodes) { if (!x.cls.startsWith('pin') && x.cls !== 'loot') continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
+  const shade = () => { for (const { n, f } of crew) n.querySelector('.fl').textContent = floors.length && (floorOf(floors, f.me)?.n || null) !== mem.floor ? ' · ' + floorName(floorOf(floors, f.me)) : ''; for (const x of nodes) { if (!x.cls.startsWith('pin') && x.cls !== 'loot') continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && !(x.g?.count > 1) && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
 
   const turn = p => { const [ax, ay] = project(key, p.x, p.z), [bx, by] = project(key, p.x + p.fx, p.z + p.fz); return `rotate(${Math.atan2(bx - ax, ay - by) * 180 / Math.PI}deg)`; };
   const crew = friends.map(f => {
