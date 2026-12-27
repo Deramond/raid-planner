@@ -250,7 +250,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     e.preventDefault(); e.stopPropagation();
   };
   const closeHits = () => { mem.open = false; if (hit) { field.value = hit.n; mem.q = hit.n; } showFind(); };
-  fbox.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.find) choose(b.dataset.find, b.dataset.map); else if (b.dataset.spot) goSpot(+b.dataset.spot); else if ('unfind' in b.dataset) clearFind(); };
+  fbox.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.part) fbox.scrollTop = b.dataset.part === 'here' ? 0 : fbox.querySelector('[data-in=away]').offsetTop - b.offsetHeight * 2; else if (b.dataset.find) choose(b.dataset.find, b.dataset.map); else if (b.dataset.spot) goSpot(+b.dataset.spot); else if ('unfind' in b.dataset) clearFind(); };
   fbox.onpointerover = e => { const i = e.target.closest?.('[data-spot]')?.dataset.spot; pts.querySelectorAll('.find').forEach(n => n.classList.toggle('hot', i !== undefined && n.dataset.i === i)); };
   fbox.onpointerleave = () => pts.querySelectorAll('.find.hot').forEach(n => n.classList.remove('hot'));
   const spot = e => { const r = el.getBoundingClientRect(), ux = (e.clientX - r.left - v.x) / v.k, uy = (e.clientY - r.top - v.y) / v.k; return unproject(key, ux, uy); };

@@ -43,18 +43,18 @@ export function indexOf(M, boxes) {
 }
 
 const flat = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’`"“”]/g, '').replace(/[-–/.,()]/g, ' ');
-/** Treffer: erst diese Karte, dann was es nur auf anderen Karten gibt. Ohne Text alle Schluessel, die hier etwas oeffnen. */
+/** Treffer in zwei Teilen: diese Karte und andere Karten (auch, was es hier ebenfalls gibt). Ohne Text alle Schluessel, die hier etwas oeffnen. */
 export function search(ix, key, text, max = 40) {
   const here = ix[key] || new Map(), words = flat(text).split(/\s+/).filter(Boolean);
-  if (!words.length) return { here: [...here.values()].filter(e => opens(e)).sort((a, b) => a.n.localeCompare(b.n, 'en', { numeric: true })), away: [], more: 0 };
+  if (!words.length) return { here: [...here.values()].filter(e => opens(e)).sort((a, b) => a.n.localeCompare(b.n, 'en', { numeric: true })), away: [], more: 0, moreAway: 0 };
   const q = words.join(' '), rate = e => {
     const n = flat(e.n), s = flat(e.short), hay = `${n} ${s} ${flat(e.sub)} ${flat(KINDS[e.kind][0])}`; if (!words.every(w => hay.includes(w))) return 99;
     return (s === q || n === q ? 0 : n.startsWith(q) ? 1 : words.every(w => (' ' + n).includes(' ' + w)) ? 2 : words.every(w => n.includes(w) || s.includes(w)) ? 3 : 4) * 11 + KINDS[e.kind][1];
   };
   const sort = l => l.map(e => [rate(e), e]).filter(x => x[0] < 99).sort((a, b) => a[0] - b[0] || a[1].n.length - b[1].n.length || a[1].n.localeCompare(b[1].n, 'en', { numeric: true })).map(x => x[1]);
-  const other = new Map(); for (const k in ix) if (k !== key) for (const e of ix[k].values()) if (['key', 'item', 'figurine', 'quest', 'boss'].includes(e.kind) && !here.has(e.id) && !other.has(e.id)) other.set(e.id, e);
+  const other = new Map(); for (const k in ix) if (k !== key) for (const e of ix[k].values()) if (!other.has(e.id)) other.set(e.id, e);
   const a = sort([...here.values()]), b = sort([...other.values()]);
-  return { here: a.slice(0, max), away: b.slice(0, 12), more: Math.max(0, a.length - max) };
+  return { here: a.slice(0, max), away: b.slice(0, max), more: Math.max(0, a.length - max), moreAway: Math.max(0, b.length - max) };
 }
 export const opens = e => e.spots.some(s => s.t === 'door' || s.t === 'trunk');
 /** Karten, auf denen es diesen Eintrag gibt; zuerst die mit der Tuer, dann die mit den meisten Orten. */
