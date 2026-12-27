@@ -1,5 +1,5 @@
 // Profil: Prestige, Durchlaeufe und Archiv, Fertigkeiten, Erfolge.
-import { S, D, ui, mode, per, edit, loadItems, eventsFor, logs, RUNKEYS, MODES } from './core.js';
+import { S, D, ui, mode, per, edit, story, loadItems, eventsFor, logs, RUNKEYS, MODES } from './core.js';
 import * as P from './progress.js';
 import { MAPS } from './maps.js';
 import { esc, num, many, day, when, dur, icon, seg, bar, opt, rewards, traderName, toast } from './ui.js';
@@ -18,7 +18,7 @@ export function condition(c) {
   if (c.type === 'skill') { const id = c.skill?.id || c.skill, lv = c.level ?? c.skillLevel ?? c.count, have = D.prof.skills[id] || 0; return { ok: have >= lv, text: `Skill ${D.M.skill(id)} ${lv}`, sub: `entered: ${have}` }; }
   if (c.type === 'hideoutStation') { const s = D.M.hideout.find(h => h.id === c.station), have = D.hideout[c.station]?.level || 0, lv = c.stationLevel; return { ok: have >= lv, text: `${s?.name || 'Station'} level ${lv}`, sub: `you: ${have}`, station: c.station }; }
   if (c.type === 'taskStatus') { const q = D.M.quests[c.task]; return { ok: q ? D.st[c.task].s === 'done' : null, text: `Complete the quest “${q?.name || 'unknown'}”`, quest: q?.id, sub: q && D.st[c.task].s !== 'done' && D.prof.level < q.level ? `from level ${q.level}` : '' }; }
-  if (c.type === 'story') return { ok: null, text: c.text, sub: 'check in game' };
+  if (c.type === 'story') { const last = c.need[c.need.length - 1], ch = (story.list || []).find(x => x.id === last.id); return !ch?.steps.length ? { ok: null, text: c.text, sub: 'check in game' } : { ok: P.storyDone(story.list, last, per('story'), per('skip')), text: c.text, chapter: last.id, sub: 'according to your ticks under “Story”' }; }
   if (c.type === 'haveItem') { const v = per('prog')['prestige:' + c.id] || 0; return { ok: v >= c.count, text: `${num(c.count)}× ${D.M.item(c.items[0])}${c.foundInRaid ? ' (found in raid)' : ''}`, item: c }; }
   return { ok: null, text: 'Check a further condition in game' };
 }

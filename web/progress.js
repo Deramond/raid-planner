@@ -270,6 +270,27 @@ export function activeSteps(c, marks = {}, skip = {}) {
   return { steps, ask };
 }
 
+/** Ist ein verlangtes Kapitel ({ id, until }) weit genug? */
+export const storyDone = (list, { id, until }, marks = {}, skips = {}) => { const c = (list || []).find(x => x.id === id); return !!c && (chapterPhase(c, list, marks, skips) === 'done' || !!(until && marks[id]?.[until])); };
+/** Pflichtschritte der verlangten Kapitel: { maps: { Karte: [{ c, s, points }] }, now: [{ c, s }] }; ohne s ist das Kapitel erst zu beginnen, mit ask eine Bedingung zu klaeren.
+ *  ahead: Schritte ohne Karte (Haendler, Abgabe) als erledigt annehmen und den naechsten Raid-Schritt suchen. */
+export function storyPlan(list, need, marks = {}, skips = {}, ahead = false) {
+  const maps = {}, now = [], m = { ...marks }, add = (k, x) => { (maps[k] ||= []).push(x); };
+  for (const want of need) {
+    const c = (list || []).find(x => x.id === want.id); if (!c?.steps.length) continue; const end = want.until ? c.steps.findIndex(s => s.key === want.until) : -1;
+    for (let n = 0; n <= c.steps.length; n++) {
+      const ph = chapterPhase(c, list, m, skips); if (ph === 'locked' || storyDone(list, want, m, skips)) break;
+      if (ph === 'start' && c.starts?.length) { now.push({ c }); for (const k of new Set(c.starts.map(p => p.map))) add(k, { c, points: c.starts.filter(p => p.map === k).map(p => p.p) }); break; }
+      const { steps, ask } = activeSteps(c, m[c.id], skips[c.id]), must = steps.filter(s => !s.opt && (end < 0 || c.steps.indexOf(s) <= end));
+      if (ahead && must.length && !must.some(s => s.maps.length)) { m[c.id] = { ...m[c.id], ...Object.fromEntries(must.map(s => [s.key, 1])) }; continue; }
+      now.push(...must.map(s => ({ c, s }))); if (!must.length && ask.length) now.push({ c, ask });
+      for (const s of must) for (const k of s.maps) add(k, { c, s, points: (s.spots || []).filter(p => p.map === k).map(p => p.p) });
+      break;
+    }
+  }
+  return { maps, now };
+}
+
 /* ---------- Import ---------- */
 /** Spielerprofil von tarkov.dev: Level aus Erfahrung, Prestige, Fraktion, Fertigkeiten, Erfolge. */
 export function parsePlayer(j, levels) {

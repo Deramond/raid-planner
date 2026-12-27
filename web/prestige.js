@@ -25,9 +25,11 @@ const QUESTS = {
   5: { id: P5 + '00', level: [47, 45], xp: 0, objectives: [pmc(P5 + '01', 45), rogue(P5 + '02', 100), kill(P5 + '03', 1, 'any Boss', BOSSES), out(P5 + '04', 'the-lab'), go(P5 + '05', 'streets-of-tarkov', 'interchange'), go(P5 + '06', 'interchange', 'customs'), out(P5 + '07', 'customs'), ...ten(P5)] },
   6: { id: P6 + '00', level: [47, 45], xp: 0, objectives: [pmc(P6 + '01', 50), rogue(P6 + '02', 100), kill(P6 + '03', 5, 'Cultists', ['sectantPriest', 'sectantWarrior']), { ...kill(P6 + '04', 1, 'any Boss with a headshot', BOSSES), bodyParts: ['Head'] }, out(P6 + '05', 'the-lab'), go(P6 + '06', 'streets-of-tarkov', 'interchange'), go(P6 + '07', 'interchange', 'customs'), go(P6 + '08', 'customs', 'reserve'), out(P6 + '09', 'reserve'), ...ten(P6)] },
 };
-/** Story-Bedingungen je Prestige; tarkov.dev nennt sie nicht. */
-const TICKET = 'Story: obtain the Ticket from Tarkov';
-const STORY = { 2: ['Story: complete Tour'], 3: ['Story: complete Tour', 'Story: complete Falling Skies'], 4: ['Story: complete Tour', TICKET], 5: ['Story: complete Tour', 'Story: complete They Are Already Here', TICKET], 6: ['Story: complete The Ticket'] };
+/** Story-Bedingungen je Prestige; tarkov.dev nennt sie nicht. need: Kapitel, die dafuer noetig sind, das letzte erfuellt die Bedingung; until: nur bis zu diesem Ziel.
+ *  Das Ticket ist Kruglovs RFID-Karte aus dem gepanzerten Koffer: Falling Skies ganz, vom Kapitel The Ticket nur bis zum Oeffnen des Koffers. */
+const TOUR = ['Story: complete Tour', [{ id: 'tour' }]], FALL = { id: 'falling-skies' };
+const TICKET = ['Story: obtain the Ticket from Tarkov (RFID card from the armored case)', [FALL, { id: 'the-ticket', until: 'use-the-experimental-signal-jammer-to-unlock-the-case' }]];
+const STORY = { 2: [TOUR], 3: [TOUR, ['Story: complete Falling Skies', [FALL]]], 4: [TOUR, TICKET], 5: [TOUR, ['Story: complete They Are Already Here', [{ id: 'they-are-already-here' }]], TICKET], 6: [['Story: complete The Ticket', [{ id: 'tour', until: 'talk-to-mechanic' }, FALL, { id: 'the-ticket' }]]] };
 
 /** Rohdaten um fehlende Prestige-Quests und Bedingungen ergaenzen. Liefert { raw, text } ohne die Eingabe zu veraendern. */
 export function withPrestige(raw, mode, maps) {
@@ -40,7 +42,7 @@ export function withPrestige(raw, mode, maps) {
       q = tasks[id] = { id, trader: RAGMAN, minPlayerLevel: spec.level[pve ? 1 : 0], needPrestige: n - 1, factionName: 'Any', experience: spec.xp, normalizedName: slug, wikiLink: `https://escapefromtarkov.fandom.com/wiki/New_Beginning_(Prestige_${n})`, taskImageLink: spec.img ? `https://assets.tarkov.dev/${spec.id}.webp` : null, objectives: spec.objectives.map(({ text: t, ...o }) => { text[o.id] = t; return { ...o, maps: (o.maps || []).map(k => mapId[k]).filter(Boolean) }; }) };
     }
     const extra = q && !p.conditions.some(c => c.task === q.id) ? [{ id: 'nb:' + n, type: 'taskStatus', task: q.id, status: ['complete'] }] : [];
-    return { ...p, conditions: [...p.conditions, ...extra, ...(STORY[n] || []).map((t, i) => ({ id: `st:${n}:${i}`, type: 'story', text: t }))] };
+    return { ...p, conditions: [...p.conditions, ...extra, ...(STORY[n] || []).map(([text, need], i) => ({ id: `st:${n}:${i}`, type: 'story', text, need }))] };
   });
   return { raw: { ...raw, tasks, prestige }, text };
 }

@@ -285,15 +285,15 @@ function openDescendants(model, id, st) {
   return s.size;
 }
 
-/** Was das naechste Prestige verlangt: { v, set: noetige Quests samt Vorgaengern, conditions, level, short: Level fehlt noch }. Am Ende der Leiter null. */
+/** Was das naechste Prestige verlangt: { v, set: noetige Quests samt Vorgaengern, story: noetige Kapitel, conditions, level, short: Level fehlt noch }. Am Ende der Leiter null. */
 export function prestigeAim(model, prestiges, v, level) {
   const p = (prestiges || []).find(x => x.prestigeLevel === v + 1); if (!p) return null;
   const ids = p.conditions.filter(c => c.type === 'taskStatus').map(c => c.task), need = p.conditions.find(c => c.type === 'playerLevel')?.playerLevel || 0;
-
-  return { v: v + 1, conditions: p.conditions, level: need, short: level < need, set: ancestors(model, ids) };
+  const story = []; for (const c of p.conditions) for (const n of c.need || []) if (!story.some(x => x.id === n.id)) story.push(n);
+  return { v: v + 1, conditions: p.conditions, level: need, short: level < need, set: ancestors(model, ids), story };
 }
 /** Wert je Quest nach Zielsetzung. goal: unlock | xp | prestige; aim: Ergebnis von prestigeAim.
- *  Prestige: noetige Quests zuerst; solange das Level fehlt, zaehlt beim Rest die Erfahrung. */
+ *  Prestige: nur noetige und angeheftete Quests kommen auf die Route, der Rest (side) auf die optionale; solange das Level fehlt, ordnet ihn die Erfahrung. */
 export function questValues(model, st, goal, pins = [], aim = null) {
   const toAim = goal === 'prestige' && aim, xp = goal === 'xp' || (toAim && aim.short);
   const kappa = ancestors(model, Object.values(model.quests).filter(q => q.kappa).map(q => q.id));
@@ -304,10 +304,10 @@ export function questValues(model, st, goal, pins = [], aim = null) {
     if (s !== 'active' && s !== 'available') continue;
     const unlocks = openDescendants(model, q.id, st);
     let x = 1 + (xp ? 0.25 : 0.8) * Math.log2(1 + unlocks) + (xp ? q.xp / 8000 : Math.min(1, q.xp / 30000));
-    if (toAim) x *= aim.set.has(q.id) ? 4 : aim.short ? 1 : 0.05;
+    if (toAim) x *= aim.set.has(q.id) ? 4 : 0.05;
     if (pinned.has(q.id)) x *= 3;
     if (s === 'available') x *= 0.85; // muss erst angenommen werden
-    v[q.id] = { value: x, unlocks, pinned: pinned.has(q.id), kappa: kappa.has(q.id) };
+    v[q.id] = { value: x, unlocks, pinned: pinned.has(q.id), kappa: kappa.has(q.id), side: !!toAim && !aim.set.has(q.id) && !pinned.has(q.id) };
   }
   return v;
 }
@@ -481,12 +481,13 @@ function exitsFor(ctx, key) {
 }
 /** Bester Raid auf einer Karte. Verlangen die Quests verschiedene Ausgaenge, zaehlt nur einer: der gewaehlte (ctx.exit[Karte]) oder der lohnendste. */
 export function planRaid(ctx, key) {
-  if (!ctx.model.info[key]) return null;
+  if (!ctx.model.info[key] || !MAPS[key]) return null; // neue Karten ohne Eintrag in maps.js
   const exits = exitsFor(ctx, key), want = exits.find(e => atExit(e.p, ctx.exit?.[key] || 'x,x')); let best = null;
   for (const e of want ? [want] : exits.length ? exits : [null]) { const p = planWith(ctx, key, e?.id); if (!best || p.score > best.score) { best = p; best.exit = e; } }
   best.exits = exits; best.chosen = !!want; return best;
 }
-/** Raid mit festem Ausgang: waehlt Quests, solange sie pro Minute mehr bringen, als sie kosten.
+const TALE = { type: 'visit' }, TALEGAIN = 5, TALEMIN = 2; // Story-Schritt: Wert etwa wie eine Pflichtquest, Minuten vor Ort
+/** ctx.story: { Karte: Pflichtschritte der Story }, siehe storyPlan; sie sind immer auf der Route. Raid mit festem Ausgang: waehlt Quests, solange sie pro Minute mehr bringen, als sie kosten.
  *  ctx.mates: Mitspieler { id, q: { questId: [Wert, angenommen] }, prog, w }. Gemeinsame Ziele kosten nur einmal Weg. ctx.weight und w: Gewicht des Spielers. */
 function planWith(ctx, key, exit) {
   const { model, st, prog, values, mode } = ctx, own = ctx.weight ?? 1;
@@ -520,35 +521,39 @@ function planWith(ctx, key, exit) {
   const mateGain = (ctx.mates || []).reduce((s, m) => s + (m.w ?? 1) * Object.keys(m.q).reduce((n, id) => {
     const q = model.quests[id], c = q && (!ctx.live || m.q[id][1]) && candidate(q, m.q[id][0], m.prog, key, info, mode, budget, m.id); return n + (c && c.any.length ? m.q[id][0] * (c.here.length ? 0.04 : 0.08) : 0);
   }, 0), 0);
+  const tale = ctx.story?.[key] || [], taleStops = tale.filter(t => t.points.length).map(t => ({ o: TALE, q: null, story: t, points: t.points }));
   const cost = set => {
-    const r = route(set.flatMap(c => c.stops));
+    const r = route([...taleStops, ...set.flatMap(c => c.stops)]);
     // Gleiche Ziele laufen parallel: ein Abschuss zaehlt fuer mehrere Quests, aber nur fuer den Schuetzen.
     const k = {}; for (const c of set) for (const x of c.kills) k[x.who + '|' + x.cls] = Math.max(k[x.who + '|' + x.cls] || 0, x.min);
     const walk = r.meters * detour / speed;
     const kill = Object.values(k).reduce((a, b) => a + b, 0);
     // Teil der Abschuesse passiert ohnehin unterwegs
-    return { r, minutes: base + walk + set.reduce((s, c) => s + c.fixed, 0) + Math.max(kill * 0.3, kill - walk * 0.5) };
+    return { r, minutes: base + walk + tale.length * TALEMIN + set.reduce((s, c) => s + c.fixed, 0) + Math.max(kill * 0.3, kill - walk * 0.5) };
   };
-  let set = [], cur = cost(set), gain = 0;
-  let pool = [...cands];
-  if (ctx.live) { set = pool; pool = []; cur = cost(set); gain = set.reduce((s, c) => s + c.gain, 0); } // laufender Raid: alles zeigen, was hier geht
+  let set = [], cur = cost(set), gain = own * tale.length * TALEGAIN;
+  const aside = c => c.mine && !c.mates.length && !!values[c.q.id].side, later = cands.filter(aside);
+  let pool = cands.filter(c => !aside(c));
+  if (ctx.live) { set = pool; pool = []; cur = cost(set); gain += set.reduce((s, c) => s + c.gain, 0); } // laufender Raid: alles zeigen, was hier geht
   while (pool.length) {
     let best = null;
-    const now = set.length ? gain / (overhead + cur.minutes) : 0;
+    const now = set.length || tale.length ? gain / (overhead + cur.minutes) : 0;
     for (const c of pool) {
       const n = cost([...set, c]);
-      if (n.minutes > budget && set.length) continue;
+      if (n.minutes > budget && (set.length || tale.length)) continue;
       const rate = (gain + c.gain) / (overhead + n.minutes);
       if (!best || rate > best.rate) best = { c, n, rate };
     }
     if (!best || best.rate < now * 0.97) break; // kleiner Umweg ist ok, wenn dafuer mehr fertig wird
     set.push(best.c); pool = pool.filter(c => c !== best.c); gain += best.c.gain; cur = best.n;
   }
-  if (ctx.me) cur.r = route(set.flatMap(c => c.stops), ctx.me);
+  if (ctx.me) cur.r = route([...taleStops, ...set.flatMap(c => c.stops)], ctx.me);
+  // Nichts Noetiges hier: Dann ordnen die uebrigen Quests die Karten, weit hinter allen mit Pflichtzielen.
+  const extra = set.length || tale.length ? 0 : later.map(c => c.gain).sort((a, b) => b - a).slice(0, 5).reduce((a, b) => a + b, 0);
   const minutes = Math.min(info.minutes, cur.minutes);
   return {
-    key, picks: set, rest: pool, passive, away, lack, route: cur.r, minutes, gain,
-    score: set.length ? 60 * (gain + passiveGain + mateGain) / (overhead + minutes) : 0,
+    key, picks: set, rest: [...pool, ...later], story: tale, passive, away, lack, route: cur.r, minutes, gain,
+    score: set.length || tale.length ? 60 * (gain + passiveGain + mateGain) / (overhead + minutes) : extra ? 60 * extra / (overhead + budget) : 0,
     finishes: set.filter(c => c.finishes), objectives: set.reduce((s, c) => s + c.parts.length, 0),
   };
 }
@@ -562,12 +567,14 @@ export function planSeries(ctx, base, prof, goal, pins, keys, n) {
   const model = ctx.model;
   const b = { ...base }, prog = { ...ctx.prog }, out = [], mates = (ctx.mates || []).map(m => ({ ...m, q: { ...m.q }, prog: { ...m.prog } }));
   const advance = (o, frac, p) => { const l = left(o, p), won = frac >= 0.5 ? Math.max(1, Math.round(l * Math.min(1, frac))) : Math.max(1, Math.floor(l * frac)); p[o.id] = (p[o.id] || 0) + Math.min(l, won); };
-  let st = ctx.st;
+  let st = ctx.st; const told = [];
   for (let i = 0; i < n; i++) {
+    // Story: nach dem ersten Raid gelten Gespraeche und Abgaben dazwischen als erledigt.
+    const story = ctx.storyAt && (i || !Object.keys(ctx.story || {}).length) ? ctx.storyAt(told) : ctx.story;
     // Auswahl fuer den naechsten Raid (Ausgang, ausgelassene Quests) gilt nur fuer den ersten; dauerhaft ausgeblendete fehlen immer.
     const values = i || !ctx.values ? questValues(model, st, goal, pins, ctx.aim) : ctx.values; if (i) for (const id of ctx.omit || []) delete values[id];
-    const top = rankMaps({ ...ctx, st, prog, values, mates, exit: i ? null : ctx.exit }, keys)[0];
-    if (!top || !top.score) break;
+    const top = rankMaps({ ...ctx, st, prog, values, mates, story, exit: i ? null : ctx.exit }, keys)[0];
+    if (!top || !top.score || !(top.picks.length || top.story.length)) break; told.push(...top.story);
     const done = [];
     for (const c of top.picks) {
       const q = c.q;
