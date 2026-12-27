@@ -16,6 +16,7 @@ import { withPrestige } from './prestige.js';
 import { BTR } from './btr.js';
 import { ROUTES, tourOf, readBtr, btrMarks, stopKey } from './btrlive.js';
 import { departures } from './logparse.js';
+import { indexOf, search, mapsOf } from './finder.js';
 const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'OK    ' : 'FEHLER'} ${n} ${c ? '' : x}`);
 const map = (id, n) => ({ id, normalizedName: n, raidDuration: 40, bosses: [], extracts: [] });
 const T = (id, o = {}) => ({ id, trader: 't', minPlayerLevel: 1, factionName: 'Any', taskRequirements: [], traderRequirements: [], failConditions: [], objectives: [], experience: 0, ...o });
@@ -222,6 +223,15 @@ for (const mode of ['regular', 'pve']) {
   ok(`${mode}: alle Karten mit Quests oder Ausgängen bekannt`, Object.keys(M.info).every(k => MAPS[k] || !(M.info[k].extracts.length || Object.values(M.quests).some(q => q.objectives.some(o => o.maps.includes(k))))), Object.keys(M.info).join());
   const kinds = new Set(Object.values(LOOT).flatMap(g => Object.keys(g[3]))), loot = Object.values(M.info).flatMap(i => i.loot), lost = loot.filter(l => !kinds.has(M.lootKind[l.lootContainer]));
   ok(`${mode}: alle Beute-Container zugeordnet (${loot.length})`, loot.length > 5000 && !lost.length, [...new Set(lost.map(l => M.lootKind[l.lootContainer] || l.lootContainer))].join());
+  { const [nm, mt] = await Promise.all([j('/api/data/regular/items_en'), j('/api/data/regular/maps_en')]); M.names = nm.data; M.item = i => nm.data[i + ' Name'] || i; M.mapText = M.exitName = x => mt.data[x] || x;
+    const t0 = performance.now(), ix = indexOf(M, Object.assign({}, ...Object.values(LOOT).map(g => g[3]))), ms = performance.now() - t0, one = (k, q) => search(ix, k, q).here[0], n = (e, t) => e?.spots.filter(s => s.t === t).length;
+    const d = one('customs', 'dorm 204'), doors = Object.entries(M.info).filter(([k]) => MAPS[k]).flatMap(([k, i]) => i.locks.filter(l => l.key && M.names?.[l.key + ' Name']).map(l => [k, l])), lost = doors.filter(([k, l]) => !ix[k].get(l.key)?.spots.some(s => s.p === l.position));
+    ok(`${mode}: Kartensuche findet Tür und Fundorte eines Schlüssels`, d?.kind === 'key' && n(d, 'door') === 1 && n(d, 'spawn') > 0, JSON.stringify(d)?.slice(0, 200));
+    ok(`${mode}: Kartensuche kennt jede verschlossene Tür (${doors.length}, ${Math.round(ms)} ms)`, doors.length > 200 && !lost.length && ms < 1500, lost.length + ' fehlen');
+    ok(`${mode}: Kartensuche ohne Text zeigt die Schlüssel der Karte`, search(ix, 'customs', '').here.length > 30 && search(ix, 'customs', ' ').here.every(e => e.kind === 'key'));
+    ok(`${mode}: Kartensuche nennt andere Karten`, search(ix, 'woods', 'emercom medical').away.some(e => mapsOf(ix, e.id)[0].key === 'interchange') || search(ix, 'woods', 'emercom medical').here.some(e => mapsOf(ix, e.id)[0].key === 'interchange'));
+    ok(`${mode}: Kartensuche nach Containern, Ausgängen und Items`, one('customs', 'toolbox')?.kind === 'container' && one('customs', 'crossroads')?.kind === 'exit' && one('interchange', 'graphics card')?.spots.length > 3 && !search(ix, 'customs', 'xyzxyz').here.length, [one('customs', 'toolbox')?.n, one('customs', 'crossroads')?.n, one('interchange', 'graphics card')?.n].join());
+    ok(`${mode}: Kartensuche ohne leere Einträge`, Object.values(ix).every(m => [...m.values()].every(e => e.n && e.spots.length && e.spots.every(s => Number.isFinite(s.p.x + s.p.y + s.p.z)))), Object.entries(ix).flatMap(([k, m]) => [...m.values()].filter(e => !e.n || e.spots.some(s => !Number.isFinite(s.p.x + s.p.y + s.p.z))).map(e => k + e.id)).slice(0, 5).join()); }
   const sp = spread([[0, 0], [0, 0], [1, 1], [5, 0], [100, 100], [101, 100], [3, 3], [2, 2]], 23); ok(`${mode}: Kartennummern überdecken sich nicht`, sp.every((a, i) => sp.every((b, j) => i === j || Math.hypot(a[0] - b[0], a[1] - b[1]) > 22)));
   { const bad = [], keys = new Set(Object.values(M.info).flatMap(i => i.locks.map(l => l.key))); let n = 0, pics = 0;
     for (const k in FIGSPOTS) for (const s of FIGSPOTS[k]) {

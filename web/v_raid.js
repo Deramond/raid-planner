@@ -6,6 +6,7 @@ import { MAPS } from './maps.js';
 import { mountMap, pinColor, PALETTES, typeName, floorAt } from './mapview.js';
 import { chapterPhase, activeSteps, gameClock } from './progress.js';
 import * as G from './v_figs.js';
+import { finder } from './v_find.js';
 import { condition } from './v_profile.js';
 import { $, esc, many, num, when, icon, objRow, star, questInfo, traderName, avatar, ext, opt, badge, mateRow, agoTag, ago, dot, toast, STATUS } from './ui.js';
 
@@ -272,7 +273,7 @@ export function mount() {
     info: D.M.info[key], M: D.M, prefs, onPref: (k, v) => { S.map[k] = v; save(); if (k === 'start') setTimeout(ui.redraw); },
     friends: friends.map(m => ({ name: m.name, color: m.color, me: m.me, trail: m.trail, other: elsewhere(m), age: ago(m.me.t) })),
     groups: [...gs.map(g => ({ ...g, color: g.fig ? null : g.story ? '#c9a6e8' : pinColor(g.q, g.objs[0], prefs) })), ...spots], others: mates,
-    me: live ? D.me : null, trail: live ? D.trail : [], btrLive: live && ROUTES[key] ? btrNow : null, onBtr: p => toast(sawBtr(p) ? 'BTR position noted. Click the stop again to take it back.' : 'BTR sighting removed'), pop: ui.pop, popHtml, onPop: x => { ui.pop = x && { ...x, map: key }; },
+    me: live ? D.me : null, trail: live ? D.trail : [], btrLive: live && ROUTES[key] ? btrNow : null, onBtr: p => toast(sawBtr(p) ? 'BTR position noted. Click the stop again to take it back.' : 'BTR sighting removed'), find: finder(key), onSeek: k => { ui.map = k; ui.pop = null; ui.redraw(); }, pop: ui.pop, popHtml, onPop: x => { ui.pop = x && { ...x, map: key }; },
   });
 }
 

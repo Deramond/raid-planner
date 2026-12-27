@@ -49,10 +49,12 @@ const KEY_NEAR = 100; // Meter; ein Schloss weiter weg gehoert nicht zu diesem Z
 const keySets = l => (l || []).map(a => [a].flat().map(k => k?.id || k).filter(k => typeof k === 'string')).filter(a => a.length);
 
 export function buildModel(raw, text, mapsRaw) {
-  const mapById = {}, info = {};
+  const mapById = {}, info = {}, loose = {};
   for (const m of Object.values(mapsRaw.maps)) {
     const k = mapKey(m.normalizedName);
     mapById[m.id] = { key: k, night: m.normalizedName === 'night-factory' };
+    // Lose Beute auch der Varianten (Nacht, ab Level 21), v nennt sie.
+    if (m.normalizedName !== 'ground-zero-tutorial') for (const l of m.lootLoose || []) if (l.position && l.items?.length) (loose[k] ||= []).push({ p: l.position, items: l.items, v: m.normalizedName });
     if (m.normalizedName === k) {
       const bosses = {};
       for (const b of m.bosses || []) {
@@ -66,6 +68,7 @@ export function buildModel(raw, text, mapsRaw) {
       };
     }
   }
+  for (const k in info) info[k].loose = loose[k] || [];
   // Welcher Schluessel auf welcher Karte welche Tuer oeffnet.
   const doors = {}; for (const k in info) for (const l of info[k].locks) if (l.key) ((doors[l.key] ||= {})[k] ||= []).push(l.position);
   const fits = (id, k, pts) => !doors[id] || !!doors[id][k] && (!pts?.length || doors[id][k].some(d => !d || pts.some(p => Math.hypot(p.x - d.x, p.z - d.z) < KEY_NEAR)));
@@ -117,7 +120,7 @@ export function buildModel(raw, text, mapsRaw) {
         need,
         maps, anywhere: RAID_TYPES.has(o.type) && (!maps.length || maps.length >= ANYWHERE_FROM),
         night: refs.length > 0 && refs.every(r => r.night), points, bring: bring.filter(Boolean),
-        items: o.items || [], fir: !!o.foundInRaid, targets: o.targetNames || [], weapons: o.usingWeapon || [],
+        find: o.questItem?.id || o.questItem || null, items: o.items || [], fir: !!o.foundInRaid, targets: o.targetNames || [], weapons: o.usingWeapon || [],
         wear: wearParts(o.wearing, text(o.id, ''), o.id), mods: columns(o.usingWeaponMods),
         wearing: (o.wearing || []).flat().map(w => w.id || w).filter(w => typeof w === 'string'),
         distance: o.distance ? o.distance.value : 0, body: (o.bodyParts || []).length, hours: o.timeFromHour || o.timeUntilHour ? [o.timeFromHour, o.timeUntilHour] : null,

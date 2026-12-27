@@ -6,23 +6,24 @@ const cache = {};
 
 export const wikiTitle = url => { try { const u = new URL(url); return u.origin === HOST && u.pathname.startsWith('/wiki/') ? decodeURIComponent(u.pathname.slice(6)) : null; } catch { return null; } };
 
-export function wikiHtml(url) { return cache[url]; }
+/** Bereits geladener Abschnitt einer Seite; undefined, wenn noch nicht geholt, leer, wenn es ihn dort nicht gibt. */
+export function wikiHtml(url, part = 'Guide') { return cache[url + '#' + part]; }
 
-export async function loadWiki(url) {
-  if (cache[url]) return cache[url];
+export async function loadWiki(url, part = 'Guide') {
+  const id = url + '#' + part; if (cache[id]) return cache[id];
   const title = wikiTitle(url); if (!title) throw new Error('not a wiki page');
   const r = await api('/api/wiki/' + encodeURIComponent(title)); if (!r.ok) throw new Error('wiki unreachable');
   const j = await r.json(); if (!j.parse) throw new Error('page not found');
-  return cache[url] = convert(j.parse.text);
+  return cache[id] = convert(j.parse.text, part);
 }
 
 const SKIP = 'script,style,noscript,.mw-editsection,.navbox,.toc,#toc,.reference,sup.reference,iframe,video,.mw-empty-elt';
 
-export function convert(html) {
+export function convert(html, part = 'Guide') {
   const doc = new DOMParser().parseFromString(html, 'text/html'), root = doc.querySelector('.mw-parser-output') || doc.body;
   root.querySelectorAll(SKIP).forEach(n => n.remove());
-  // Alles ab der Ueberschrift "Guide" bis zur naechsten Hauptueberschrift.
-  const h = root.querySelector('#Guide')?.closest('h2'); if (!h) return '';
+  // Alles ab dieser Ueberschrift bis zur naechsten Hauptueberschrift.
+  const h = root.querySelector('#' + part)?.closest('h2'); if (!h) return '';
   let out = '', el = h.nextElementSibling; pictures = 0;
   while (el && el.tagName !== 'H2') { out += block(el); el = el.nextElementSibling; }
   // Der Bildserver des Wikis erlaubt keine Einbettung, deshalb nur darauf hinweisen.

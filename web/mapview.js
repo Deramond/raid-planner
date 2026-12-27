@@ -4,7 +4,7 @@ import { FLOORS } from './floors.js';
 import { BTR } from './btr.js';
 import { api } from './api.js';
 import { floorOf } from './progress.js';
-import { exitNeeds } from './logic.js';
+import { exitText } from './finder.js';
 
 /** Pistole: Zeichen fuer Abschuesse in einem Gebiet. */
 export const GUN = '<svg class="gun" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 3.5h1V3h1.2v.5H15V7h-3.2l-.5 1.6c-.2.7-.8 1.1-1.5 1.1H7.300L6 13.500H2.200L3.700 8C2.300 8 1 7.300 1 6zM8 7l-.4 1.500h1.900l.5-1.500z"/></svg>';
@@ -59,7 +59,8 @@ export function pinColor(q, o, prefs) {
 }
 const ink = hex => { const n = parseInt(hex.slice(1), 16), l = 0.3 * (n >> 16) + 0.59 * (n >> 8 & 255) + 0.11 * (n & 255); return l > 130 ? '#16100a' : '#fff'; };
 
-const memory = {}; // Zoom, Ebene je Karte merken
+const memory = {}; // Zoom, Ebene, Suche je Karte merken
+const KEYSIGN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 4a4 4 0 1 0 3.800 5.200H11V11h1.800V9.200H15V6.800H8.800A4 4 0 0 0 5 4zm0 2.600a1.400 1.400 0 1 1 0 2.800 1.400 1.400 0 0 1 0-2.800z"/></svg>';
 let sizes = null;
 
 /** Schiebt Punkte auseinander, bis alle mindestens d Pixel Abstand haben. */
@@ -80,16 +81,16 @@ const span = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)
 /** Was der BTR an diesem Ort tut. Alle Zeiten sind geschaetzt. */
 const btrText = b => (b.state === 'soon' ? `enters in about ${span(b.eta)}` : b.state === 'stop' ? `${b.to.name}, ${b.eta > 5 ? `leaves in about ${span(b.eta)}` : 'about to leave'}` : `to ${b.goals.join(' or ')}${b.goals.length > 1 ? '' : `, about ${span(b.eta)}`}`);
 
-/** btrLive() liefert die moeglichen Orte des BTR im laufenden Raid, onBtr(p) meldet eine Sichtung am Halt. groups: nummerierte Orte { id, n, q, p, alts, areas, kind, way, title, color }; pop: offene Vorschau; popHtml baut ihren Inhalt. */
-export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop = null, popHtml, onPop, me = null, trail = [], friends = [], notes = [], btrLive = null, onBtr }) {
+/** btrLive() liefert die moeglichen Orte des BTR im laufenden Raid, onBtr(p) meldet eine Sichtung am Halt. groups: nummerierte Orte { id, n, q, p, alts, areas, kind, way, title, color }; pop: offene Vorschau; popHtml baut ihren Inhalt. find: Suche dieser Karte (v_find.js), onSeek(k) wechselt die Karte. */
+export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop = null, popHtml, onPop, me = null, trail = [], friends = [], notes = [], btrLive = null, onBtr, find = null, onSeek }) {
   const m = MAPS[key], S = 10; // 1 Karteneinheit = 10 px in der Ebene
   const mem = memory[key] ||= { floor: null, view: null, follow: false, shot: 0 };
   const floors = floorsOf(key), on = k => !!prefs.layers[k], btr = BTR[key], btrStops = info.btr.length ? info.btr : btr?.stops || [];
   const [a, b] = m.bounds.map(p => project(key, p[0], p[1]));
   const box = { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) };
-  el.innerHTML = '<div class="layer"></div><svg class="route" aria-hidden="true"><g class="btr"></g><g class="zones"></g><polyline class="path" fill="none" stroke="#e58a3c" stroke-width="2.5" stroke-dasharray="7 5"/><polyline class="opt" fill="none" stroke="#69b4d8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/><g class="ftrails"></g><polyline class="trail" fill="none" stroke="#7fd0f0" stroke-width="2" stroke-opacity=".65"/><g class="leads"></g></svg><div class="pts"></div><div class="qpop" role="dialog" aria-label="Quest preview" hidden></div><div class="tip" hidden></div><div class="maptools"></div><div class="keyline"></div><div class="credit"></div><div class="coords" hidden></div>';
+  el.innerHTML = '<div class="layer"></div><svg class="route" aria-hidden="true"><g class="btr"></g><g class="zones"></g><polyline class="path" fill="none" stroke="#e58a3c" stroke-width="2.5" stroke-dasharray="7 5"/><polyline class="opt" fill="none" stroke="#69b4d8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/><g class="ftrails"></g><polyline class="trail" fill="none" stroke="#7fd0f0" stroke-width="2" stroke-opacity=".65"/><g class="leads"></g></svg><div class="pts"></div><div class="qpop" role="dialog" aria-label="Quest preview" hidden></div><div class="mapfind"><input type="search" placeholder="Search key, item, container, exit …" aria-label="Search this map" autocomplete="off" spellcheck="false"><div class="fbox" hidden></div><div class="tip" hidden></div></div><div class="maptools"></div><div class="keyline"></div><div class="credit"></div><div class="coords" hidden></div>';
   el.tabIndex = 0; el.setAttribute('role', 'group'); el.setAttribute('aria-label', `Map of ${m.name}. Arrow keys pan, plus and minus zoom, 0 shows everything.`);
-  const $ = s => el.querySelector(s), layer = $('.layer'), line = $('.path'), past = $('.trail'), pts = $('.pts'), tip = $('.tip'), tools = $('.maptools'), zones = $('.zones'), leads = $('.leads'), popEl = $('.qpop'), coords = $('.coords');
+  const $ = s => el.querySelector(s), layer = $('.layer'), line = $('.path'), past = $('.trail'), pts = $('.pts'), tip = $('.tip'), tools = $('.maptools'), zones = $('.zones'), leads = $('.leads'), popEl = $('.qpop'), coords = $('.coords'), field = $('.mapfind input'), fbox = $('.fbox');
   $('.credit').textContent = 'Map: tarkov.dev' + (m.svg ? ' / Shebuka' : '');
 
   const tiles = (tpl, dim) => {
@@ -116,7 +117,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     if (title) { if (tag === 'button') n.setAttribute('aria-label', title); else n.title = title; n.onmouseenter = n.onfocus = () => say(title); n.onmouseleave = n.onblur = () => say(''); }
     pts.append(n); const [x, y] = project(key, p.x, p.z); nodes.push({ n, x, y, p, cls }); return n;
   };
-  const need = e => [e.faction === 'shared' ? 'needs PMC and Scav together or is open to both' : '', e.switches?.length ? 'needs a switch first' : '', ...(e.faction === 'scav' ? [] : exitNeeds(e)).map(t => `needs ${t.n > 1 ? t.n.toLocaleString('en-US') + '× ' : ''}${[t.id, ...t.or].map(M.item).join(' or ')}`)].filter(Boolean).join(', ');
+  const need = e => exitText(M, e);
   const mark = (layerKey, p, name, title, tag) => { if (!p) return; const n = add('mark' + (prefs.names && name ? ' named' : ''), p, prefs.names ? name || '' : '', title || name, tag); n.style.setProperty('--c', LAYERS[layerKey][1]); return n; };
   const build = () => {
     pts.innerHTML = ''; nodes = [];
@@ -134,10 +135,12 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     for (const o of others) add('pin other', o.p, '', o.title, 'button', o.color);
     // Weitere moegliche Orte desselben Ziels tragen dieselbe Nummer, nur blasser.
     for (const g of seen()) for (const [i, p] of [...g.alts, g.p].entries()) { const main = i === g.alts.length, n = add(`pin num ${g.kind}${main ? '' : ' alt'}`, p, g.n, g.title, 'button', g.color); nodes[nodes.length - 1].g = main ? g : null; if (g.kind === 'kill') n.innerHTML = GUN; if (g.count > 1) n.dataset.count = '×' + g.count; if (g.ring) { n.style.setProperty('--ring', g.ring); n.classList.add('ring'); } n.onclick = () => openPop({ id: g.id, q: g.q?.id, n: g.n, p }); }
+    // Suchtreffer: Tueren als Faehnchen ueber dem Ort, damit Nummern darunter lesbar bleiben, alles andere als Punkt.
+    if (hit) hit.spots.forEach((s, i) => { const door = s.t === 'door' || s.t === 'trunk', n = add(`find ${s.t}${hit.spots.length > 80 ? ' tiny' : ''}`, s.p, '', [hit.n + ({ door: ': door', trunk: ': trunk', spawn: ': can spawn here' }[s.t] || ''), floorAt(key, s.p), s.note].filter(Boolean).join(' · '), 'button'); if (door) n.innerHTML = KEYSIGN; n.dataset.i = i; n.classList.toggle('sel', mem.spot === i); n.onclick = () => goSpot(i); });
     shade();
   };
   // Ziele auf anderen Etagen abblenden; bei bekannter Position hoeher oder tiefer anzeigen.
-  const shade = () => { for (const { n, f } of crew) n.querySelector('.fl').textContent = floors.length && (floorOf(floors, f.me)?.n || null) !== mem.floor ? ' · ' + floorName(floorOf(floors, f.me)) : ''; for (const x of nodes) { if (!x.cls.startsWith('pin') && x.cls !== 'loot') continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && !(x.g?.count > 1) && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
+  const shade = () => { for (const { n, f } of crew) n.querySelector('.fl').textContent = floors.length && (floorOf(floors, f.me)?.n || null) !== mem.floor ? ' · ' + floorName(floorOf(floors, f.me)) : ''; for (const x of nodes) { if (!x.cls.startsWith('pin') && x.cls !== 'loot' && !x.cls.startsWith('find')) continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && !(x.g?.count > 1) && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
 
   const turn = p => { const [ax, ay] = project(key, p.x, p.z), [bx, by] = project(key, p.x + p.fx, p.z + p.fz); return `rotate(${Math.atan2(bx - ax, ay - by) * 180 / Math.PI}deg)`; };
   const crew = friends.map(f => {
@@ -212,10 +215,48 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
   const step = () => 1 + 0.4 * prefs.zoomSpeed; // nur Knoepfe und Tasten zoomen, das Mausrad scrollt die Seite
   const pan = (x, y) => { v = { ...v, x: v.x + x, y: v.y + y }; mem.view = v; draw(); };
   const whole = () => { v = fit(); mem.view = null; draw(); };
+  /* Suche: Treffer bleiben je Karte stehen, bis sie geleert werden */
+  let hit = find && mem.find ? find.get(mem.find) : null, mark1 = 0;
+  // Was das Suchfeld verdeckt: neben der Karte ein Streifen links, auf dem Handy die obere Haelfte.
+  const beside = () => (el.clientWidth > 528 ? 276 : 0), above = () => (el.clientWidth > 528 ? 40 : el.clientHeight * 0.5);
+  /** Ausschnitt so waehlen, dass alle Orte frei neben Suchfeld und Knoepfen liegen. */
+  const aim = list => {
+    const ps = list.map(s => project(key, s.p.x, s.p.z)), xs = ps.map(p => p[0]), ys = ps.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), dx = Math.max(...xs) - x0, dy = Math.max(...ys) - y0, lo = fit().k, left = beside(), w = el.clientWidth - left, top = above(), h = el.clientHeight - top;
+    const k = Math.max(lo * 0.3, Math.min(lo * 4.5, (w - 90) / (dx || 1e-6), (h - 90) / (dy || 1e-6))); v = { k, x: left + w / 2 - (x0 + dx / 2) * k, y: top + h / 2 - (y0 + dy / 2) * k }; mem.view = v;
+  };
+  const showFind = () => {
+    fbox.hidden = !mem.open && !hit; if (mem.open) { fbox.innerHTML = `<div class="fhits" role="listbox" aria-label="Search results">${find.hits(field.value)}</div>`; mark1 = field.value.trim() ? 0 : -1; light(); } else if (hit) { fbox.innerHTML = `<div class="fpanel">${find.panel(hit)}</div>`; find.load(hit, () => { if (el.isConnected && !mem.open) showFind(); }); }
+  };
+  const light = () => fbox.querySelectorAll('[role=option]').forEach((b, i) => { b.classList.toggle('on', i === mark1); b.setAttribute('aria-selected', i === mark1); if (i === mark1) b.scrollIntoView({ block: 'nearest' }); });
+  const refresh = () => { build(); draw(true); buildTools(); };
+  const goSpot = i => { const s = hit.spots[i], old = mem.floor; mem.spot = i; level(s.p); if (mem.floor !== old) paint(); const k = Math.max(v.k, fit().k * 3), [x, y] = project(key, s.p.x, s.p.z); v = { k, x: (el.clientWidth + beside()) / 2 - x * k, y: (el.clientHeight + above()) / 2 - y * k }; mem.view = v; refresh(); };
+  const choose = (id, map) => {
+    const e = map && map !== key ? null : find.get(id);
+    if (!e) { const to = map || find.first(id); if (!to) return; mem.open = false; field.blur(); memory[to] = { ...(memory[to] || { floor: null, view: null, follow: false, shot: 0 }), find: id, spot: null, open: false, q: null, aim: true }; return onSeek(to); }
+    hit = e; Object.assign(mem, { find: id, spot: null, open: false, q: e.n }); field.value = e.n; field.blur(); if (pop) openPop(null);
+    see(); refresh(); showFind(); fbox.scrollTop = 0;
+  };
+  /** Etage des Treffers: die der Tuer, sonst die gemeinsame aller Orte. */
+  const see = () => { const doors = hit.spots.filter(s => s.t === 'door' || s.t === 'trunk'), l = new Set((doors.length ? doors.slice(0, 1) : hit.spots).map(s => floorOf(floors, s.p)?.n || null)), old = mem.floor; if (l.size === 1) mem.floor = [...l][0]; if (mem.floor !== old) paint(); aim(hit.spots); };
+  const clearFind = () => { hit = null; Object.assign(mem, { find: null, spot: null, open: false, q: '' }); field.value = ''; refresh(); showFind(); say(''); };
+  field.value = mem.q ?? hit?.n ?? '';
+  if (!find) field.hidden = true;
+  field.onfocus = () => { mem.open = true; if (hit) field.select(); showFind(); };
+  field.oninput = () => { if (!field.value && hit) clearFind(); mem.q = field.value; mem.open = true; showFind(); };
+  field.onkeydown = e => {
+    const all = [...fbox.querySelectorAll('[role=option]')];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (!all.length) return; mark1 = (mark1 + (e.key === 'ArrowDown' ? 1 : mark1 < 0 ? 0 : -1) + all.length) % all.length; light(); }
+    else if (e.key === 'Enter') { if (!field.value.trim() && mark1 < 0) return; all[Math.max(0, mark1)]?.click(); } else if (e.key === 'Escape') { if (hit) closeHits(); else clearFind(); field.blur(); } else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  const closeHits = () => { mem.open = false; if (hit) { field.value = hit.n; mem.q = hit.n; } showFind(); };
+  fbox.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.find) choose(b.dataset.find, b.dataset.map); else if (b.dataset.spot) goSpot(+b.dataset.spot); else if ('unfind' in b.dataset) clearFind(); };
+  fbox.onpointerover = e => { const i = e.target.closest?.('[data-spot]')?.dataset.spot; pts.querySelectorAll('.find').forEach(n => n.classList.toggle('hot', i !== undefined && n.dataset.i === i)); };
+  fbox.onpointerleave = () => pts.querySelectorAll('.find.hot').forEach(n => n.classList.remove('hot'));
   const spot = e => { const r = el.getBoundingClientRect(), ux = (e.clientX - r.left - v.x) / v.k, uy = (e.clientY - r.top - v.y) / v.k; return unproject(key, ux, uy); };
   let cursor = null;
   let drag = null;
-  el.onpointerdown = e => { if (e.target.closest('button, .mapmenu, .qpop')) return; drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; el.setPointerCapture(e.pointerId); };
+  el.onpointerdown = e => { if (e.target.closest('button, .mapmenu, .qpop, .mapfind')) return; if (mem.open) { closeHits(); field.blur(); } drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; el.setPointerCapture(e.pointerId); };
   el.onpointermove = e => {
     if (prefs.cursor) { cursor = spot(e); coords.hidden = false; coords.textContent = `x ${cursor[0].toFixed(1)}  z ${cursor[1].toFixed(1)}  (C copies)`; }
     if (!drag) return; pan(e.clientX - drag.x, e.clientY - drag.y); drag = { ...drag, x: e.clientX, y: e.clientY };
@@ -264,7 +305,8 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     box('Coordinates at the cursor', prefs.cursor, x => { prefs.cursor = x; onPref('cursor', x); if (!x) coords.hidden = true; });
     tools.append(d);
   };
-  build(); buildTools(); paint(); draw(true); showPop();
+  if (mem.aim && hit) see(); mem.aim = false;
+  build(); buildTools(); paint(); draw(true); showPop(); if (find) showFind();
   sizes?.disconnect(); sizes = new ResizeObserver(() => { if (!mem.view) v = fit(); draw(true); }); sizes.observe(el);
   el.onfullscreenchange = () => { buildTools(); };
 }
