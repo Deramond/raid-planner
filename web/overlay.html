@@ -17,7 +17,7 @@ let raw = '';
 async function tick() {
   try {
     const st = await (await api('/api/state')).text(), l = await C.pollLogs(); if (st === raw && !l) return; raw = st;
-    C.replaceState(JSON.parse(st)); await C.openModel(); await C.loadItems().then(() => C.compute(), () => {}); const D = C.D, k = kappaForecast(D), m = D.live?.key || D.rank[0]?.key, act = Object.values(D.M.quests).filter(q => D.st[q.id].s === 'active').sort((a, b) => (D.values[b.id]?.value || 0) - (D.values[a.id]?.value || 0));
+    C.replaceState(JSON.parse(st)); await C.openModel(); await C.loadItems().then(() => C.compute(), () => {}); const D = C.D, k = kappaForecast(D), m = D.live?.key || D.rank[0]?.key, act = Object.values(D.M.quests).filter(q => D.st[q.id].s === 'active' && !D.blocked.has(q.id)).sort((a, b) => (D.values[b.id]?.value || 0) - (D.values[a.id]?.value || 0));
     const P = { level: `<p>Level ${D.prof.level}, Prestige ${D.prestige.v}</p>`, karte: m ? `<p>${D.live ? 'In raid' : 'Next map'}: ${esc(MAPS[m]?.name)}</p>` : '', kappa: `<p class="d">Kappa ${k.done} of ${k.total}</p><div class="b"><i style="width:${100 * k.done / Math.max(1, k.total)}%"></i></div>`, quests: act.slice(0, 4).map(q => `<p class="d">${esc(q.name)}</p>`).join('') };
     document.getElementById('o').innerHTML = show.map(s => P[s.trim()] || '').join('');
   } catch { document.getElementById('o').textContent = 'Raid Planner is not reachable'; raw = ''; }

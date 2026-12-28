@@ -187,24 +187,25 @@ export function compute() {
   // Auswahl nur fuer einen Raid: gilt, bis nach ihr ein Raid zu Ende geht.
   const next = nextRaid(), over = Math.max(0, ...logs.raids.filter(r => r.m === md).map(r => r.end || 0)); let old = false;
   for (const [l, at] of [[next.skip, x => x], [next.figs, x => x], [next.exit, x => x[1]]]) for (const k in l) if (at(l[k]) < over) { delete l[k]; old = true; } if (old) save();
-  const hiddenQ = new Set(per('hiddenQ', []));
-  for (const id in values) if (hiddenQ.has(id) || next.skip[id] || (!S.available && st[id].s === 'available' && !(S.goal === 'prestige' && M.quests[id].prestige != null))) delete values[id]; // die Annahme der Prestige-Quest ist in PvE nicht aus den Logs erkennbar
   const raids = logs.raids.filter(r => r.m === md).map(r => ({ ...r, key: presetToMap(r.p) }));
+  const last = raids[raids.length - 1], live = last && !last.end && Date.now() - last.start < 55 * 60000 ? last : null;
+  // Ignorierte Karten: Was ohne sie nicht fertig wird, faellt aus der Planung. Angeheftetes bleibt, und im laufenden Raid zaehlt dessen Karte.
+  const hiddenQ = new Set(per('hiddenQ', [])), blocked = L.blockedQuests(M, st, prog, S.hidden.filter(k => k !== live?.key)); for (const id of L.ancestors(M, per('pins', []))) blocked.delete(id);
+  for (const id in values) if (hiddenQ.has(id) || blocked.has(id) || next.skip[id] || (!S.available && st[id].s === 'available' && !(S.goal === 'prestige' && M.quests[id].prestige != null))) delete values[id]; // die Annahme der Prestige-Quest ist in PvE nicht aus den Logs erkennbar
   const loads = raids.map(r => (r.start - r.load) / 60000).filter(x => x > 0 && x < 10).sort((a, b) => a - b);
   // Im Team rechnen alle mit denselben Werten, damit jeder dieselbe Reihenfolge der Karten sieht.
   const crew = S.room.code && S.room.plan !== false && S.room.quests ? squad.list.filter(m => m.on && m.q && m.mode === md) : [];
   const done = Object.values(base).filter(b => b.s === 'done').length, focus = S.room.focus, weights = crew.length ? L.teamWeights(focus, [{ id: S.room.id, done }, ...crew]) : {}, heavy = crew.map(m => ({ ...m, w: weights[m.id] }));
   // Prestige: die Pflichtschritte der Story gehoeren zur Route. told: im Vorausplanen schon erledigte Schritte.
   const tale = (told, ahead) => { const m = { ...per('story') }; for (const t of told) m[t.c.id] = { ...m[t.c.id], [t.s ? t.s.key : '_start']: 1 }; return P.storyPlan(story.list, aim.story, m, per('skip'), ahead); }, onAim = S.goal === 'prestige' && aim && story.list, storyNow = onAim ? tale([]) : { maps: {}, now: [] };
-  const ctx = { model: M, st, prog, values, aim, story: storyNow.maps, storyAt: onAim ? told => tale(told, true).maps : null, mates: heavy, without: new Set(Object.keys(per('without'))), omit: hiddenQ, exit: Object.fromEntries(Object.entries(next.exit).map(([k, x]) => [k, x[0]])), weight: weights[S.room.id] ?? 1, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
-  const last = raids[raids.length - 1], live = last && !last.end && Date.now() - last.start < 55 * 60000 ? last : null;
+  const ctx = { model: M, st, prog, values, aim, story: storyNow.maps, storyAt: onAim ? told => tale(told, true).maps : null, mates: heavy, without: new Set(Object.keys(per('without'))), omit: new Set([...hiddenQ, ...blocked]), exit: Object.fromEntries(Object.entries(next.exit).map(([k, x]) => [k, x[0]])), weight: weights[S.room.id] ?? 1, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
   // Nur Screenshots aus dem laufenden Raid zaehlen, sonst laege der Punkt auf der falschen Karte.
   const trail = live ? shots.shots.filter(s => s.t >= live.load).map(L.parseShot) : [], me = trail[trail.length - 1] || null;
   const keys = Object.keys(MAPS).filter(k => M.info[k] && !S.hidden.includes(k));
   const hideout = P.hideoutState(M.hideout, per('hide'), per('parts'), prof, { stations: pref('hStations'), skills: pref('hSkills'), traders: pref('hTraders') });
   const shot = [...shots.shots].reverse().find(s => raids.some(r => s.t >= r.load && (!r.end || s.t <= r.end) && !/factory|lab/.test(r.key || 'lab')));
   if (shot) { const o = P.clockOffset(shot.t, shot.v[7]); if (o !== null) (S.clock ??= {})[md] = o; }
-  Object.assign(D, { storyNow: storyNow.now, crew, done, weights, clock: S.clock[md] ?? 3 * 36e5, base, inf, prof, run, runs, ev, st, values, raids, ctx, keys, unknown, live, me, trail, hiddenQ, prestige, prestigeTimes: pt, calc, autoRep: auto, questSkills, hideout, prog, parts: per('parts'), kappa: M.kappaSet, lk: M.lkSet, rank: L.rankMaps(ctx, keys), series: null, needsAll: null });
+  Object.assign(D, { storyNow: storyNow.now, crew, done, weights, clock: S.clock[md] ?? 3 * 36e5, base, inf, prof, run, runs, ev, st, values, raids, ctx, keys, unknown, live, me, trail, hiddenQ, blocked, prestige, prestigeTimes: pt, calc, autoRep: auto, questSkills, hideout, prog, parts: per('parts'), kappa: M.kappaSet, lk: M.lkSet, rank: L.rankMaps(ctx, keys), series: null, needsAll: null });
   // Laufender Raid: eigener Plan ab der letzten Position; Rangliste und Vorschau gelten weiter dem naechsten Raid.
   D.livePlan = live && M.info[live.key] ? L.planRaid({ ...ctx, live: true, me, mates: heavy.filter(m => m.map === live.key && (!live.srv || !m.srv || hash(live.srv) === m.srv)) }, live.key) : null;
 }

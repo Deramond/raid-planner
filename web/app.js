@@ -97,7 +97,7 @@ function find() {
   if (s) {
     const m = (n, sub, fn) => hits.push({ n, sub, fn }), has = n => n.toLowerCase().includes(s);
     for (const [k, n] of Object.entries(TABS)) if (has(n)) m(n, 'Page', () => go(k));
-    for (const [k, x] of Object.entries(MAPS)) if (D.M.info[k] && has(x.name)) m(x.name, 'Map', () => { ui.map = k; go('raid'); });
+    for (const [k, x] of Object.entries(MAPS)) if (D.keys.includes(k) && has(x.name)) m(x.name, 'Map', () => { ui.map = k; go('raid'); });
     const l = []; for (const q of Object.values(D.M.quests)) if (D.st[q.id].s !== 'hidden' && has(q.name)) l.push([q.name.toLowerCase().startsWith(s) ? 0 : 1, q]); l.sort((a, b) => a[0] - b[0]);
     for (const [, q] of l.slice(0, 8)) m(q.name, `Quest from ${traderName(q.trader)}, ${STATUS[D.st[q.id].s]}`, () => { Quests.show(q.id); go('quests', q.id); });
     for (const x of D.M.hideout) if (has(x.name)) m(x.name, `Hideout, level ${D.hideout[x.id].level}`, () => ACT.gostation({ id: x.id }));

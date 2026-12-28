@@ -288,6 +288,13 @@ function openDescendants(model, id, st) {
   return s.size;
 }
 
+/** Quests, die sich ohne die ignorierten Karten nicht abschliessen lassen. Ziele, die auch anderswo gehen, stoeren nicht. */
+export function blockedQuests(model, st, prog, ignored) {
+  const no = new Set(ignored), s = new Set(); if (!no.size) return s;
+  for (const q of Object.values(model.quests)) if (!['done', 'failed', 'hidden'].includes(st[q.id].s) && q.objectives.some(o => o.raid && !o.optional && !o.anywhere && o.maps.length && left(o, prog) > 0 && o.maps.every(k => no.has(k)))) s.add(q.id);
+  return s;
+}
+
 /** Was das naechste Prestige verlangt: { v, set: noetige Quests samt Vorgaengern, story: noetige Kapitel, conditions, level, short: Level fehlt noch }. Am Ende der Leiter null. */
 export function prestigeAim(model, prestiges, v, level) {
   const p = (prestiges || []).find(x => x.prestigeLevel === v + 1); if (!p) return null;

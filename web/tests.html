@@ -188,6 +188,12 @@ const plan = (M, base, prog = {}, goal = 'unlock', pins = []) => { const st = L.
   ok('Raid-Uhr wird aus Screenshots gemessen', F.clockOffset(1798156106000, 22.65) === 0 && F.clockOffset(1798156106000, 1.65) === 3 * 36e5 && F.clockOffset(1798156106000, 22.2) === null);
   { const at = (k, x, y, z) => floorAt(k, { x, y, z }), got = [at('shoreline', -218, 3, -86), at('shoreline', -271, 0, -354), at('reserve', -120, 6, 60), at('customs', 254, 12, -19), at('factory', 29.7, 5.1, -21.1), at('streets-of-tarkov', 270, -1, 381), at('woods', 0, 0, 0)].join(); { const lab = { id: '5', description: 'T', position: { x: 1, y: -7, z: 1 } }, e6 = { name: 'E6', faction: 'pmc', position: { x: 2, y: -8, z: 1 } }, i = { extracts: [e6], transits: [lab] }; ok('Ausgang am Ort: der nächste zählt', L.exitNeeds(L.exitAt(i, lab.position)).length === 1 && L.exitAt(i, lab.position, 'E6') === e6 && L.exitAt(i, e6.position) === e6); } ok('Etage am Ort', got === '3rd floor,Main floor,5th floor,4th floor,2nd floor,Underground,', got); }
   { const at = (y, z) => floorAt('customs', { x: 50, y, z }), got = [at(5, -55), at(9, -55), at(5, 20)].join(); ok('Etage im Lagerhaus 17 auf Customs', got === '2nd floor,3rd floor,Main floor', got); }
+  {
+    const M = mk([T('a', { objectives: [V('a1', 'W')] }), T('b', { objectives: [V('b1', 'C'), V('b2', 'W')] }), T('c', { objectives: [{ id: 'c1', type: 'shoot', count: 5, targetNames: ['Any'], maps: ['W', 'C'] }] }), T('d', { objectives: [{ id: 'd1', type: 'shoot', count: 5, targetNames: ['Any'], maps: [] }] }), T('e', { objectives: [{ ...V('e1', 'W'), optional: true }, V('e2', 'C')] })]);
+    const st = L.deriveStatus(M, {}, P), of = (prog, no) => [...L.blockedQuests(M, st, prog, no)].join();
+    ok('Ignorierte Karte: nur unlösbare Quests fallen weg', of({}, ['woods']) === 'a,b' && of({ b2: 1 }, ['woods']) === 'a' && of({}, ['woods', 'customs']) === 'a,b,c,e' && of({}, []) === '', of({}, ['woods']));
+    ok('Ignorierte Karte: Erledigtes bleibt', [...L.blockedQuests(M, L.deriveStatus(M, { a: { s: 'done' } }, P), {}, ['woods'])].join() === 'b');
+  }
   ok('Etagen', F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 5, y: 6, z: 5 }).n === '2' && F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 50, y: 6, z: 5 }) === null);
   for (const k of Object.keys(MAPS)) { const [a, z] = unproject(k, ...project(k, 123.4, -56.7)); if (Math.abs(a - 123.4) > 1e-6 || Math.abs(z + 56.7) > 1e-6) ok('Koordinaten ' + k, false, `${a} ${z}`); }
 }

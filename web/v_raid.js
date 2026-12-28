@@ -94,7 +94,7 @@ export function whereIs(m) {
   const b = D.me && D.live?.key === m.map && m.me && !elsewhere(m) ? L.bearing(D.me, m.me) : null, h = b ? Math.round(b.up) : 0;
   return `${esc(MAPS[m.map].name)}${elsewhere(m) && D.live?.key === m.map ? ' (another raid)' : ''}${b ? `, <b>${Math.round(b.meters)} m ${b.dir}</b>${Math.abs(h) >= 4 ? `, ${Math.abs(h)} m ${h > 0 ? 'higher' : 'lower'}` : ''}` : ''}, ${m.me ? agoTag(m.me.t) : 'no screenshot yet'}`;
 }
-const teamBar = key => (S.room.code ? `<div class="teambar"><button class="link" data-a="tab" data-t="team">Team</button>${squad.list.map(m => `<span>${dot(m)}<b>${esc(m.name)}</b> <span class="small dim">${whereIs(m)}</span>${m.on && m.map && m.map !== key && m.mode === mode() ? ` <button class="mini" data-a="map" data-m="${m.map}">Show</button>` : ''}</span>`).join('') || '<span class="small dim">Nobody else is connected yet.</span>'}<label class="small"><input type="checkbox" data-a="tplan" ${S.room.plan !== false ? 'checked' : ''} ${S.room.quests ? '' : 'disabled'}> Plan together</label></div>` : '');
+const teamBar = key => (S.room.code ? `<div class="teambar"><button class="link" data-a="tab" data-t="team">Team</button>${squad.list.map(m => `<span>${dot(m)}<b>${esc(m.name)}</b> <span class="small dim">${whereIs(m)}</span>${m.on && m.map && m.map !== key && D.keys.includes(m.map) && m.mode === mode() ? ` <button class="mini" data-a="map" data-m="${m.map}">Show</button>` : ''}</span>`).join('') || '<span class="small dim">Nobody else is connected yet.</span>'}<label class="small"><input type="checkbox" data-a="tplan" ${S.room.plan !== false ? 'checked' : ''} ${S.room.quests ? '' : 'disabled'}> Plan together</label></div>` : '');
 
 /** Woher das Tool weiss, dass die Quest offen ist; hilft, wenn der Stand nicht zum Spiel passt. */
 function since(q) {
@@ -113,7 +113,7 @@ function viewAim() {
 
 export function view() {
   const best = D.rank[0], key = raidKey(), p = planOf(key);
-  if (!p) return '<p class="empty">All maps are hidden. Show at least one in the settings.</p>';
+  if (!p) return '<p class="empty">All maps are ignored. Allow at least one in the settings.</p>';
   const max = best.score || 1, no = D.ctx.without, pack = L.packList(p, D.prog, no), optPack = L.packList({ key, picks: p.rest }, D.prog, no), more = viewPack(p, { ...optPack, keys: optPack.keys.filter(x => !pack.keys.some(y => y.id === x.id)), exit: optPack.exit.filter(x => !pack.exit.some(y => y.id === x.id)) }, true), twice = new Map(optPack.keys.map(x => [x.id, [...x.quests].filter(q => !pack.keys.find(y => y.id === x.id)?.quests.has(q))])), extra = optionals(p, [pack, optPack]), info = D.M.info[key], way = wayOf(p, key), gs = groupsOf(p, key), figs = G.figKeys(way, key), figKeys = figs.keys.filter(x => !pack.keys.some(y => y.id === x.id)), nums = numbers(gs), nr = o => nums[o.id] || 'map';
   D.series ||= L.planSeries(D.ctx, D.base, D.prof, S.goal, per('pins', []), D.keys, 6);
   const anyActive = Object.values(D.st).some(x => x.s === 'active'), isBest = key === best.key && best.score > 0;
