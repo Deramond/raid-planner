@@ -62,13 +62,15 @@ let saveT; const hooks = { status() {}, stale() {} };
 export const onCore = h => Object.assign(hooks, h);
 export function save(now) { if (flags.readonly) return; clearTimeout(saveT); if (now) return flush(); saveT = setTimeout(flush, 250); }
 let chain = Promise.resolve();
-// Nacheinander speichern: Jeder Schreibvorgang braucht die Versionsnummer des vorigen.
-const flush = () => (chain = chain.then(write));
+// Nacheinander speichern: Jeder Schreibvorgang braucht die Versionsnummer des vorigen. Ein Fehler darf die folgenden nicht aufhalten.
+const flush = () => (chain = chain.then(write, write));
 async function write() {
-  const r = await post('/api/state', { ...S, rev: S.rev + 1 }).catch(() => null);
-  if (r?.ok) S.rev++;
-  else if (r?.status === 409) { replaceState(await get('/api/state', true) || {}); hooks.stale(); } // ein anderer Tab war schneller
-  if (flags.saveFailed !== !r) { flags.saveFailed = !r; hooks.status(); }
+  const r = await post('/api/state', { ...S, rev: S.rev + 1 }).catch(() => null); let fine = !!r?.ok;
+  if (fine) S.rev++;
+  else if (r?.status === 409) { // ein anderer Tab war schneller; ist dessen Stand nicht lesbar, bleibt der eigene
+    const n = await get('/api/state', true).catch(() => null); if (n) { fine = true; replaceState(n); hooks.stale(); }
+  }
+  if (flags.saveFailed === fine) { flags.saveFailed = !fine; hooks.status(); }
 }
 const EMPTY = JSON.stringify(S);
 export function replaceState(n) {

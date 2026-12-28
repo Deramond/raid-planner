@@ -17,6 +17,8 @@ import { BTR } from './btr.js';
 import { ROUTES, tourOf, readBtr, btrMarks, stopKey } from './btrlive.js';
 import { departures } from './logparse.js';
 import { indexOf, search, mapsOf } from './finder.js';
+import * as C from './core.js';
+import { WEB } from './api.js';
 const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'OK    ' : 'FEHLER'} ${n} ${c ? '' : x}`);
 const map = (id, n) => ({ id, normalizedName: n, raidDuration: 40, bosses: [], extracts: [] });
 const T = (id, o = {}) => ({ id, trader: 't', minPlayerLevel: 1, factionName: 'Any', taskRequirements: [], traderRequirements: [], failConditions: [], objectives: [], experience: 0, ...o });
@@ -185,6 +187,7 @@ const plan = (M, base, prog = {}, goal = 'unlock', pins = []) => { const st = L.
   const M = mk([T('a', { objectives: [V('a1', 'W')] })]); M.hideout = s; const b = F.parseTrackerBackup({ pve: { level: 9, taskCompletions: { a: { complete: true, timestamp: 5 }, zz: { complete: true } }, hideoutModules: { 'w-1': { complete: true } } } }, M); ok('TarkovTracker-Import', b.pve.manual.a.s === 'done' && !b.pve.manual.zz && b.pve.hide.w === 1 && b.pve.level === 9 && F.parseTrackerBackup({ x: 1 }, M) === null);
   ok('Raid-Uhr wird aus Screenshots gemessen', F.clockOffset(1798156106000, 22.65) === 0 && F.clockOffset(1798156106000, 1.65) === 3 * 36e5 && F.clockOffset(1798156106000, 22.2) === null);
   { const at = (k, x, y, z) => floorAt(k, { x, y, z }), got = [at('shoreline', -218, 3, -86), at('shoreline', -271, 0, -354), at('reserve', -120, 6, 60), at('customs', 254, 12, -19), at('factory', 29.7, 5.1, -21.1), at('streets-of-tarkov', 270, -1, 381), at('woods', 0, 0, 0)].join(); { const lab = { id: '5', description: 'T', position: { x: 1, y: -7, z: 1 } }, e6 = { name: 'E6', faction: 'pmc', position: { x: 2, y: -8, z: 1 } }, i = { extracts: [e6], transits: [lab] }; ok('Ausgang am Ort: der nächste zählt', L.exitNeeds(L.exitAt(i, lab.position)).length === 1 && L.exitAt(i, lab.position, 'E6') === e6 && L.exitAt(i, e6.position) === e6); } ok('Etage am Ort', got === '3rd floor,Main floor,5th floor,4th floor,2nd floor,Underground,', got); }
+  { const at = (y, z) => floorAt('customs', { x: 50, y, z }), got = [at(5, -55), at(9, -55), at(5, 20)].join(); ok('Etage im Lagerhaus 17 auf Customs', got === '2nd floor,3rd floor,Main floor', got); }
   ok('Etagen', F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 5, y: 6, z: 5 }).n === '2' && F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 50, y: 6, z: 5 }) === null);
   for (const k of Object.keys(MAPS)) { const [a, z] = unproject(k, ...project(k, 123.4, -56.7)); if (Math.abs(a - 123.4) > 1e-6 || Math.abs(z + 56.7) > 1e-6) ok('Koordinaten ' + k, false, `${a} ${z}`); }
 }
@@ -272,6 +275,20 @@ for (const mode of ['regular', 'pve']) {
   ok(`${mode}: Rangliste ist sauber`, r.every(x => Number.isFinite(x.score) && x.minutes <= M.info[x.key].minutes));
   ok(`${mode}: schnell genug (${Math.round(t1 - t0)} ms Rangliste, ${Math.round(t2 - t1)} ms Raid-Plan)`, t2 - t0 < 1500);
   res.push('       Durchlauf seit ' + (run ? new Date(run).toLocaleString('de-DE') : 'Beginn')); const c = {}; for (const x of Object.values(st)) c[x.s] = (c[x.s] || 0) + 1; res.push(`       ${mode}: ${JSON.stringify(c)} Level>=${inf.level} Top: ${r.slice(0, 4).map(x => `${x.key} ${x.score.toFixed(1)} (${x.picks.length}/${Math.round(x.minutes)}min)`).join(', ')} | Plan: ${s.map(x => x.plan.key).join(' > ')}`);
+}
+// Speichern mit nachgestellten Antworten; es geht keine Anfrage hinaus. Die Web-Ausgabe schreibt ohne fetch in den Browser, dort waere es der echte Stand.
+if (!WEB) {
+  const real = window.fetch, j = (o, status) => new Response(JSON.stringify(o), { status }), offline = () => { throw new TypeError('offline'); };
+  const go = async (post, get = offline) => { let n = 0; window.fetch = async (u, o) => (o?.method === 'POST' ? (n++, post()) : get()); await C.save(true); return n; };
+  try {
+    C.replaceState({ ui: 'en', name: 'Eigen', rev: 3 });
+    await go(() => j({ error: 'voll' }, 502)); ok('Speichern: Fehler vom Server wird gemeldet', C.flags.saveFailed && C.S.rev === 3);
+    await go(() => j({ ok: true }, 200)); ok('Speichern: Erfolg nimmt die Meldung zurück', !C.flags.saveFailed && C.S.rev === 4);
+    await go(offline); ok('Speichern: Server aus wird gemeldet', C.flags.saveFailed && C.S.rev === 4);
+    for (const [n, get] of [['nicht erreichbar', offline], ['Fehler', () => j({}, 502)]]) { await go(() => j({ error: 'stale' }, 409), get); ok(`Speichern: fremder Stand ${n}, eigener bleibt`, C.flags.saveFailed && C.S.name === 'Eigen'); }
+    const n = await go(() => j({ ok: true }, 200)); ok('Speichern: geht danach weiter', n === 1 && !C.flags.saveFailed && C.S.rev === 5);
+    await go(() => j({ error: 'stale' }, 409), () => j({ ui: 'en', name: 'Anderer', rev: 9 }, 200)); ok('Speichern: neuerer Stand wird übernommen', !C.flags.saveFailed && C.S.name === 'Anderer' && C.S.rev === 9);
+  } catch (e) { ok('Speichern', false, e.message); } finally { window.fetch = real; }
 }
 document.getElementById('out').textContent = res.join('\n') + `\n\n${res.filter(x => x.startsWith('FEHLER')).length} Fehler`;
 </script></body></html>

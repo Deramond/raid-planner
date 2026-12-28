@@ -60,7 +60,8 @@ const backup = async r => { const x = await post('/api/backup', r).catch(() => n
 async function restore(j, keepTeam = true) {
   // Aeltere Dateien enthalten keine Logs; dann bleiben die schon mitgebrachten.
   j = { ...j, past: j.past?.events ? P.packLogs(j.past) : keepTeam && j.past === undefined ? S.past : {} };
-  const rev = S.rev, room = S.room, name = S.name; C.replaceState(j); if (keepTeam && room.code) { S.room = room; S.name = name; } S.rev = rev; await C.save(true); location.reload();
+  const rev = S.rev, room = S.room, name = S.name, old = JSON.stringify(S); C.replaceState(j); if (keepTeam && room.code) { S.room = room; S.name = name; } S.rev = rev; await C.save(true);
+  if (C.flags.saveFailed) { C.replaceState(JSON.parse(old)); throw new Error('Saving failed, nothing was changed.'); } location.reload();
 }
 export async function readFile(file, r) {
   try {
@@ -70,7 +71,7 @@ export async function readFile(file, r) {
       const t = { name: String(j.name || 'Teammate').slice(0, 30), mode: MODES[j.mode] ? j.mode : 'regular', level: +j.level || 1, t: +j.t || Date.now(), active: (Array.isArray(j.active) ? j.active : []).filter(x => D.M.quests[x]), prog: Object.fromEntries(Object.entries(j.prog || {}).filter(([k, v]) => /^\w+$/.test(k) && Number.isFinite(v))) };
       S.team = [...S.team.filter(x => x.name !== t.name || x.mode !== t.mode), t]; toast(`${t.name} added to the team`); return r('save');
     }
-    if (j && j.goal && j.manual && j.prog) { if (!confirm('Load backup? Your current progress is backed up first and then replaced.')) return; await backup('import'); return restore(j); }
+    if (j && j.goal && j.manual && j.prog) { if (!confirm('Load backup? Your current progress is backed up first and then replaced.')) return; await backup('import'); return await restore(j); }
     if (j?.pmcStats || j?.info?.experience !== undefined) { await loadItems(); return applyPlayer(j, r) || (() => { throw new Error('This profile cannot be read.'); })(); }
     const t = P.parseTrackerBackup(j, D.M), n = t?.[mode()]; if (!n) throw new Error(t ? `The file contains no progress for ${MODES[mode()]}.` : 'This file is not recognized.');
     if (!confirm(`Import the TarkovTracker backup for ${MODES[mode()]}? ${many(Object.keys(n.manual).length, 'quest', 'quests')}, ${many(Object.keys(n.hide).length, 'hideout station', 'hideout stations')}, level ${n.level}. Newer log events take priority.`)) return;
@@ -99,13 +100,13 @@ export const act = {
   logpause: (d, e, r) => { S.logPause = S.logPause ? 0 : Date.now(); r('calc'); }, uselog: (d, e, r) => { edit(`Log used: ${D.M.quests[d.q].name}`, [['manual', d.q, undefined]], false); toast('Log used', true); r('calc'); },
   mapreset: (d, e, r) => { S.map = {}; r('save'); }, teamdel: (d, e, r) => { S.team.splice(+d.i, 1); r('save'); },
   teamout: () => { const active = Object.keys(D.st).filter(q => D.st[q].s === 'active'), ids = new Set(active.flatMap(q => D.M.quests[q].objectives.map(o => o.id))); download('raidplanner-team.json', JSON.stringify({ kind: 'raidplaner-team', name: S.name || 'Teammate', mode: mode(), level: D.prof.level, t: Date.now(), active, prog: Object.fromEntries(Object.entries(D.prog).filter(([k]) => ids.has(k))) })); },
-  bknow: async (d, e, r) => { try { await C.save(true); await backup('manual'); toast('Backed up'); r(); } catch (x) { toast(x.message); } }, export: () => { const past = P.packLogs(logs), n = past.events.length; download(`raidplanner-${P.dayKey(Date.now())}.json`, JSON.stringify({ ...S, past })); toast(n ? `Saved with ${many(n, 'quest event', 'quest events')} and ${many(past.raids.length, 'raid', 'raids')} from your logs` : 'Saved. No logs were found, so the file only contains your own entries.'); },
+  bknow: async (d, e, r) => { try { await C.save(true); if (C.flags.saveFailed) throw new Error('Saving failed, no backup was made.'); await backup('manual'); toast('Backed up'); r(); } catch (x) { toast(x.message); } }, export: () => { const past = P.packLogs(logs), n = past.events.length; download(`raidplanner-${P.dayKey(Date.now())}.json`, JSON.stringify({ ...S, past })); toast(n ? `Saved with ${many(n, 'quest event', 'quest events')} and ${many(past.raids.length, 'raid', 'raids')} from your logs` : 'Saved. No logs were found, so the file only contains your own entries.'); },
   bkload: async d => { if (!confirm('Restore this backup? Your current progress is backed up first.')) return; try { const j = await get('/api/backup/' + d.n); await backup('restore'); await restore(j); } catch (x) { toast(x.message); } },
   bkdel: async (d, e, r) => { if (confirm('Permanently delete this backup?')) { await post('/api/backup-delete', d.n); r(); } },
   wipe: async (d, e, r) => {
     if (!confirm({ mode: `Delete all entries for ${MODES[mode()]}? A backup is made first.`, prefs: 'Reset display, map options and filters?', all: 'Really delete everything, including archive and team? A backup is made first.' }[d.w])) return;
     try { await backup('reset'); } catch (x) { return toast(x.message); }
-    if (d.w === 'all') return restore({ setup: true }, false); if (d.w === 'prefs') Object.assign(S, { prefs: {}, map: {}, view: {}, presets: [] }); else for (const k of [...C.RUNKEYS, 'next', 'without', 'gym', 'level', 'pins', 'hiddenQ', 'ach', 'since', 'prestige', 'prestigeAt', 'archive', 'journal']) delete S[k][mode()];
+    if (d.w === 'all') return restore({ setup: true }, false).catch(x => toast(x.message)); if (d.w === 'prefs') Object.assign(S, { prefs: {}, map: {}, view: {}, presets: [] }); else for (const k of [...C.RUNKEYS, 'next', 'without', 'gym', 'level', 'pins', 'hiddenQ', 'ach', 'since', 'prestige', 'prestigeAt', 'archive', 'journal']) delete S[k][mode()];
     toast('Reset done'); r('calc');
   },
   player: async (d, e, r) => {

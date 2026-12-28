@@ -134,6 +134,16 @@ namespace RaidPlaner
         readonly object gate = new object();
         public string Dir;
 
+        // Nach dem Namen ordnen, nicht nach dem Erstelldatum: Das aendert sich, wenn der Ordner kopiert wird. Gegenstueck: sessionTime in web/logparse.js.
+        static readonly Regex DirName = new Regex(@"^log_(\d{4})\.(\d{1,2})\.(\d{1,2})_(\d{1,2})-(\d{1,2})-(\d{1,2})");
+        static long SessionTime(string dir)
+        {
+            var m = DirName.Match(Path.GetFileName(dir)); long t = 0;
+            for (int i = 1; m.Success && i <= 6; i++) t = t * 100 + int.Parse(m.Groups[i].Value);
+            return t;
+        }
+        static IEnumerable<string> SessionDirs(string root) { return Directory.GetDirectories(root, "log_*").OrderByDescending(d => SessionTime(d)); }
+
         static long SharedLength(string f)
         {
             using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) return fs.Length;
@@ -157,7 +167,7 @@ namespace RaidPlaner
             lock (btrGate)
             {
                 if (string.IsNullOrEmpty(Dir) || !Directory.Exists(Dir)) return "{\"ok\":false,\"t\":[]}";
-                string dir = Directory.GetDirectories(Dir, "log_*").OrderByDescending(d => Directory.GetCreationTimeUtc(d)).FirstOrDefault();
+                string dir = SessionDirs(Dir).FirstOrDefault();
                 if (dir != btrDir) { btrDir = dir; btrAt.Clear(); btrTimes.Clear(); }
                 if (dir != null) foreach (var f in Directory.GetFiles(dir, "*output_*.log"))
                 {
@@ -198,7 +208,7 @@ namespace RaidPlaner
                 if (string.IsNullOrEmpty(Dir) || !Directory.Exists(Dir))
                     return "{\"ok\":false,\"dir\":" + Json.Str(Dir ?? "") + ",\"sessions\":0,\"events\":[],\"raids\":[],\"prestiges\":[],\"list\":[]}";
                 var sessions = new List<Session>();
-                var dirs = Directory.GetDirectories(Dir, "log_*").OrderByDescending(d => Directory.GetCreationTimeUtc(d)).ToArray();
+                var dirs = SessionDirs(Dir).ToArray();
                 for (int i = 0; i < dirs.Length; i++)
                 {
                     Session s;
@@ -322,7 +332,7 @@ namespace RaidPlaner
         {
             if (f.CreationTimeUtc < cleanSince || DateTime.UtcNow - f.LastWriteTimeUtc < TimeSpan.FromSeconds(60)) return;
             try { Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f.FullName, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); }
-            catch (IOException) { } catch (OperationCanceledException) { }
+            catch (IOException) { } catch (OperationCanceledException) { } catch (UnauthorizedAccessException) { } // bleibt liegen, die Position gilt trotzdem
         }
 
         static string BackupDir() { var d = Path.Combine(data, "backups"); Directory.CreateDirectory(d); return d; }
