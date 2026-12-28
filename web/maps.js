@@ -15,6 +15,9 @@ export const MAPS = {
   'the-labyrinth': { name: 'The Labyrinth', tiles: tiles + 'labyrinth/main/{z}/{x}/{y}.png', rot: 270, tf: [2.115, 85.5, 2.115, 128], bounds: [[-52, -37], [53, 76]], floors: [] },
   terminal: { name: 'Terminal', svg: 'Terminal.svg', rot: 180, tf: [0.2612244897959184, 109.71428571428572, 0.2612244897959184, 143.67346938775512], bounds: [[463, -580], [-433, 475]], base: 'Ground_Level', floors: [] },
   icebreaker: { name: 'Icebreaker', tiles: 'https://maps.tarkov.dev/icebreaker/0_infirmary/{z}/{x}/{y}.png', rot: 180, tf: [1.4151464897733554, 30.99170812603648, 1.4151464897733554, 128.35378662244335], bounds: [[21.9, -90.7], [-22.1, 90.2]], floors: [] },
+  // Noch keine Zeichnung mit Koordinaten: Raster statt Bild. Sobald tarkov.dev eine hat, svg oder tiles eintragen und plain entfernen.
+  'end-of-the-line': { name: 'End of the Line', plain: true, rot: 180, tf: [0.5, 0, 0.5, 0], bounds: [[100, -110], [-205, 230]], floors: [], plan: 'https://escapefromtarkov.fandom.com/wiki/End_of_the_Line#Ingame_Map',
+    note: 'There is no drawing for this map yet. Markers are at their real positions on a 50 m grid, but tunnels and upper levels overlap. You get here by transit from Woods, or directly with the item under “Required items”. Flooded Basement: lower the water in the train station control room first, no backpack allowed.' },
 };
 
 // Varianten derselben Karte zaehlen als eine Raid-Entscheidung.
@@ -25,7 +28,7 @@ export const PRESET = {
   sandbox_start_preset: 'ground-zero', sandbox_preset: 'ground-zero', sandbox_high_preset: 'ground-zero',
   shopping_mall: 'interchange', customs_preset: 'customs', factory_day_preset: 'factory', factory_night_preset: 'factory',
   woods_preset: 'woods', shoreline_preset: 'shoreline', laboratory_preset: 'the-lab', city_preset: 'streets-of-tarkov',
-  lighthouse_preset: 'lighthouse', rezerv_base_preset: 'reserve',
+  lighthouse_preset: 'lighthouse', rezerv_base_preset: 'reserve', end_of_line_preset: 'end-of-the-line',
 };
 export function presetToMap(p) {
   if (PRESET[p]) return PRESET[p];

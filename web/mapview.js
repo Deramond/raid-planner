@@ -91,7 +91,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
   el.innerHTML = '<div class="layer"></div><svg class="route" aria-hidden="true"><g class="btr"></g><g class="zones"></g><polyline class="path" fill="none" stroke="#e58a3c" stroke-width="2.5" stroke-dasharray="7 5"/><polyline class="opt" fill="none" stroke="#69b4d8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/><g class="ftrails"></g><polyline class="trail" fill="none" stroke="#7fd0f0" stroke-width="2" stroke-opacity=".65"/><g class="leads"></g></svg><div class="pts"></div><div class="qpop" role="dialog" aria-label="Quest preview" hidden></div><div class="mapfind"><input type="search" placeholder="Search key, item, container, exit …" aria-label="Search this map" autocomplete="off" spellcheck="false"><div class="fbox" hidden></div><div class="tip" hidden></div></div><div class="maptools"></div><div class="keyline"></div><div class="credit"></div><div class="coords" hidden></div>';
   el.tabIndex = 0; el.setAttribute('role', 'group'); el.setAttribute('aria-label', `Map of ${m.name}. Arrow keys pan, plus and minus zoom, 0 shows everything.`);
   const $ = s => el.querySelector(s), layer = $('.layer'), line = $('.path'), past = $('.trail'), pts = $('.pts'), tip = $('.tip'), tools = $('.maptools'), zones = $('.zones'), leads = $('.leads'), popEl = $('.qpop'), coords = $('.coords'), field = $('.mapfind input'), fbox = $('.fbox');
-  $('.credit').textContent = 'Map: tarkov.dev' + (m.svg ? ' / Shebuka' : '');
+  $('.credit').textContent = m.plain ? 'Positions: tarkov.dev, grid 50 m' : 'Map: tarkov.dev' + (m.svg ? ' / Shebuka' : '');
 
   const tiles = (tpl, dim) => {
     const z = 3, n = 2 ** z, t = (m.tile || 256) / n;
@@ -100,7 +100,13 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
       i.style.cssText = `left:${x * t * S}px;top:${y * t * S}px;width:${t * S}px;height:${t * S}px;opacity:${dim ? 0.3 : 1}`; layer.append(i);
     }
   };
+  /** Karte ohne Zeichnung: Raster mit Linien alle 50 m, durch den Nullpunkt der Spielkoordinaten. */
+  const grid = () => {
+    const w = 50 * m.tf[0] * S, h = 50 * m.tf[2] * S, [ox, oy] = project(key, 0, 0).map(c => c * S), x0 = box.x * S, y0 = box.y * S, g = document.createElement('div'); g.className = 'grid';
+    g.style.cssText = `left:${x0}px;top:${y0}px;width:${box.w * S}px;height:${box.h * S}px;background-size:${w}px ${h}px;background-position:${ox - x0}px ${oy - y0}px`; layer.replaceChildren(g);
+  };
   const paint = async () => {
+    if (m.plain) return grid();
     const want = mem.floor, f = floors.find(x => x.n === want), drawn = !!f && m.floors.includes(f.svg);
     if (!m.svg) { layer.innerHTML = ''; tiles(m.tiles, !!f); if (f) tiles(f.tiles); return; }
     try {

@@ -61,4 +61,4 @@ Nach Spiel-Patches prüfen: `storymap.js`, `prestige.js`, `figurines.js`, `btr.j
 ## Noch offen
 - Prestige-Route und Live-BTR sind nicht in einem echten Raid geprüft, ebenso wenig die Such-Fundorte im Spiel.
 - Der Customs-Umriss `[[73,57],[22,-38]]` in `floors.js` ist vermutlich ein Tippfehler aus der Quelle.
-- Die Karte `end-of-the-line` hat bei tarkov.dev seit Ende Dezember 2026 Ausgänge, aber noch keine Quests. Sie fehlt in `maps.js`; deshalb meldet `tests.html` je Modus einen Fehler „alle Karten mit Quests oder Ausgängen bekannt“ (zusammen 2).
+- Die Karte `end-of-the-line` hat bei tarkov.dev (Stand 28.12.2026) weder Zeichnung noch Quests oder Container. Sie erscheint als 50-m-Raster (`plain` in `maps.js`). Gibt es dort eine Zeichnung, `svg` oder `tiles` samt Projektion und Etagen eintragen, `plain` und den Hinweis in `note` entfernen. Der Plan im Wiki ist schräg gezeichnet und taugt nicht als Untergrund.

@@ -188,7 +188,7 @@ const plan = (M, base, prog = {}, goal = 'unlock', pins = []) => { const st = L.
   ok('Etagen', F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 5, y: 6, z: 5 }).n === '2' && F.floorOf([{ n: '2', ext: [{ h: [5, 10], b: [[[0, 0], [10, 10]]] }] }], { x: 50, y: 6, z: 5 }) === null);
   for (const k of Object.keys(MAPS)) { const [a, z] = unproject(k, ...project(k, 123.4, -56.7)); if (Math.abs(a - 123.4) > 1e-6 || Math.abs(z + 56.7) > 1e-6) ok('Koordinaten ' + k, false, `${a} ${z}`); }
 }
-ok('Log-Kartennamen werden erkannt', presetToMap('city_preset') === 'streets-of-tarkov' && presetToMap('icebreaker_preset') === 'icebreaker' && presetToMap('terminal_preset') === 'terminal' && presetToMap('labyrinth_preset') === 'the-labyrinth');
+ok('Log-Kartennamen werden erkannt', presetToMap('city_preset') === 'streets-of-tarkov' && presetToMap('icebreaker_preset') === 'icebreaker' && presetToMap('terminal_preset') === 'terminal' && presetToMap('labyrinth_preset') === 'the-labyrinth' && presetToMap('end_of_line_preset') === 'end-of-the-line');
 
 // Echte Daten: beide Modi
 const j = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return r.json(); };
