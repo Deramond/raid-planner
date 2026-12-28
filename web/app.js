@@ -33,7 +33,7 @@ function status() {
   const n = notice(); if ($('#notice').dataset.h !== n) { $('#notice').dataset.h = n; $('#notice').innerHTML = n; }
   $('#tabs').innerHTML = Object.entries(TABS).map(([k, n]) => `<button data-a="tab" data-t="${k}" class="${k === ui.tab ? 'on' : ''}" ${k === ui.tab ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   if (!D?.st) return;
-  const live = D.live ? `In raid: ${esc(MAPS[D.live.key]?.name || D.live.p)}` : logs.ok ? (S.logPause ? 'Logs paused' : 'Logs') : 'No logs found';
+  const live = D.live ? `In raid: ${esc(MAPS[D.live.key]?.name || D.live.p)}` : logs.ok ? (S.logPause ? 'Logs paused' : 'Logs') : logs.past ? 'Imported logs only' : 'No logs found';
   $('#status').innerHTML = `${C.flags.saveFailed ? '<span class="tag bad">Saving failed</span>' : ''}<span class="live ${logs.ok && !S.logPause ? '' : 'off'}">${live}</span><span class="nowrap" title="${(S.level[mode()] || 0) < D.inf.level ? 'Lowest level your quests imply. Enter the real one in the settings.' : 'Level'}">Level ${D.prof.level}${(S.level[mode()] || 0) < D.inf.level ? '+' : ''}${D.prestige.v ? ` · P${D.prestige.v}` : ''}</span>${S.room.code ? `<button data-a="tab" data-t="team" class="teamst ${C.squad.up ? '' : 'off'}" title="${C.squad.up ? 'Team connected' : 'Team connection is being established'}">Team ${C.squad.list.filter(m => m.on).length + 1}</button>` : ''}<button data-a="search">Search${pref('search') ? ` <kbd>${esc(keyName(pref('search')))}</kbd>` : ''}</button>
     <select data-a="mode" aria-label="Game mode">${opt('', `Auto (${MODES[logs.mode || 'regular']})`, S.mode || '')}${Object.entries(MODES).map(([k, n]) => opt(k, n, S.mode || '')).join('')}</select>`;
 }

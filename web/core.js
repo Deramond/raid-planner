@@ -20,7 +20,7 @@ export const S = {
   rev: 0, ui: 'en', goal: 'unlock', lang: 'en', faction: '', edition: 1, name: '', hidden: [], available: true, mode: null, setup: false,
   level: {}, traders: {}, rep: {}, skills: {}, manual: {}, prog: {}, hide: {}, parts: {}, story: {}, skip: {},
   pins: {}, hiddenQ: {}, ach: {}, since: {}, run: {}, prestige: {}, prestigeAt: {}, archive: {}, journal: {},
-  next: {}, without: {}, gym: {}, prefs: {}, map: {}, view: {}, presets: [], team: [], room: {}, perks: [], logPause: 0, logSkip: [], logAccount: '', clock: {},
+  next: {}, without: {}, gym: {}, prefs: {}, map: {}, view: {}, presets: [], team: [], room: {}, perks: [], logPause: 0, logSkip: [], logAccount: '', clock: {}, past: {}, // past: Logs aus einer Sicherungsdatei, siehe P.mergeLogs
 };
 /** Gehoert zu einem Durchlauf und wird beim Prestige oder Neustart archiviert und geleert. */
 export const RUNKEYS = ['manual', 'prog', 'traders', 'rep', 'skills', 'hide', 'parts', 'story', 'skip'];
@@ -36,7 +36,13 @@ export const hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCod
 export const elsewhere = m => !!(D.live?.srv && m.srv && hash(D.live.srv) !== m.srv);
 export let D = null, logs = { events: [], raids: [], prestiges: [], list: [], ok: false }, shots = { ok: false, dir: '', shots: [] };
 export const flags = { saveFailed: false, checked: 0 };
-let logRaw = '', shotRaw = '';
+let logRaw = '', shotRaw = '', own = logs;
+/** Eigene Logs und mitgebrachte zusammensetzen. */
+function joinLogs() {
+  logs = P.mergeLogs(S.past, own);
+  // Nach einem Absturz fehlt das Ende; ein Raid ist spaetestens vorbei, wenn der naechste laedt.
+  logs.raids.forEach((r, i) => { const n = logs.raids[i + 1]; if (!r.end && n) r.end = Math.min(n.load, r.start + 36e5); });
+}
 const models = {};
 
 export const get = async (u, soft) => { const r = await api(u); if (!r.ok) { if (soft) return null; throw new Error(u.replace('/api/data/', '') + ' could not be loaded'); } return r.json(); };
@@ -71,6 +77,7 @@ export function replaceState(n) {
   if (n.goal === 'kappa') n = { ...n, goal: 'prestige' }; // frueherer Modus
   const e = JSON.parse(EMPTY); for (const k in S) if (!(k in e)) delete S[k];
   for (const k in e) { const v = n[k]; S[k] = v === undefined || (e[k] && typeof e[k] === 'object' && (typeof v !== 'object' || v === null || Array.isArray(v) !== Array.isArray(e[k]))) ? e[k] : v; }
+  joinLogs();
 }
 
 /* ---------- Aendern mit Verlauf ---------- */
@@ -228,11 +235,9 @@ export async function pollLogs(force) {
   if (force) logRaw = '';
   try {
     const t = await (await api('/api/logs')).text(); flags.checked = Date.now(); if (t === logRaw) return '';
-    const before = mode(); logRaw = t; logs = JSON.parse(t);
-    // Nach einem Absturz fehlt das Ende; ein Raid ist spaetestens vorbei, wenn der naechste laedt.
-    logs.raids.forEach((r, i) => { const n = logs.raids[i + 1]; if (!r.end && n) r.end = Math.min(n.load, r.start + 36e5); });
+    const before = mode(); own = JSON.parse(t); logRaw = t; joinLogs();
     return before !== mode() ? 'mode' : 'data';
-  } catch { const was = logs.ok; logs.ok = false; logRaw = ''; return was ? 'lost' : ''; }
+  } catch { const was = logs.ok; logs.ok = own.ok = false; logRaw = ''; return was ? 'lost' : ''; }
 }
 export async function pollShots(force) {
   if (force) shotRaw = '';

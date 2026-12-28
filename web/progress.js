@@ -189,6 +189,31 @@ export function activity(events, journal, days, now = Date.now()) {
 }
 
 /* ---------- Story aus dem Wiki ---------- */
+/* ---------- Mitgebrachte Logs ---------- */
+/** Was eine Sicherungsdatei aus den Logs mitnimmt. Prueft zugleich den Inhalt fremder Dateien. Ein noch laufender Raid bleibt weg. */
+export function packLogs(l) {
+  const arr = x => (Array.isArray(x) ? x : []), md = x => /^(regular|pve|pvp-season)$/.test(x), num = Number.isFinite, txt = x => String(x ?? '').slice(0, 80), list = arr(l?.list).map(x => ({ v: txt(x?.v), a: txt(x?.a).replace(/\D/g, ''), n: +x?.n || 0 }));
+  return {
+    mode: md(l?.mode) ? l.mode : null, list,
+    events: arr(l?.events).filter(e => e && num(e.t) && /^(started|done|failed)$/.test(e.k) && /^[0-9a-f]{24}$/.test(e.q) && md(e.m) && list[e.s]).map(e => ({ t: e.t, k: e.k, q: e.q, m: e.m, s: e.s })),
+    raids: arr(l?.raids).filter(r => r && num(r.load) && num(r.start) && num(r.end) && r.end > 0 && md(r.m) && /^\w+$/.test(r.p)).map(r => ({ load: r.load, start: r.start, end: r.end, p: r.p, m: r.m, srv: txt(r.srv) })),
+    prestiges: arr(l?.prestiges).filter(x => x && num(x.t) && md(x.m)).map(x => ({ t: x.t, m: x.m })),
+  };
+}
+/** Mitgebrachte und eigene Logs zusammen. Was in beiden steht, zaehlt einmal; es gilt der eigene Eintrag. */
+export function mergeLogs(past, own) {
+  if (!past?.events) return own;
+  const sec = t => Math.floor(t / 1000), ek = e => [sec(e.t), e.k, e.q, e.m].join(), rk = r => sec(r.start) + r.m, pk = p => sec(p.t) + p.m, only = (a, b, key) => { const s = new Set((b || []).map(key)); return (a || []).filter(x => !s.has(key(x))); };
+  const ev = only(past.events, own.events, ek), rd = only(past.raids, own.raids, rk), used = [...new Set(ev.map(e => e.s))].sort((a, b) => a - b), at = new Map(used.map((s, i) => [s, i])), cnt = {}; for (const e of ev) cnt[e.s] = (cnt[e.s] || 0) + 1;
+  return {
+    ...own, mode: own.mode || past.mode, sessions: (own.sessions || 0) + used.length, past: { events: ev.length, raids: rd.length },
+    list: [...used.map(s => ({ ...past.list[s], n: cnt[s] })), ...(own.list || [])],
+    events: [...ev.map(e => ({ ...e, s: at.get(e.s) })), ...own.events.map(e => ({ ...e, s: e.s + used.length }))].sort((a, b) => a.t - b.t),
+    raids: [...rd.map(r => ({ ...r })), ...own.raids].sort((a, b) => a.load - b.load),
+    prestiges: [...only(past.prestiges, own.prestiges, pk), ...(own.prestiges || [])].sort((a, b) => a.t - b.t),
+  };
+}
+
 export const CHAPTERS = [['Tour', 'Tour'], ['Falling Skies', 'Falling Skies'], ['The Ticket', 'The Ticket'], ['Batya', 'Batya'], ['The Unheard', 'The Unheard'], ['Blue Fire', 'Blue Fire'], ['They Are Already Here', 'They Are Already Here'], ['Accidental Witness', 'Accidental Witness'], ['The Labyrinth (story chapter)', 'The Labyrinth'], ['Boreas', 'Boreas']];
 const clean = s => s.replace(/\[\s*edit\s*\]/gi, '').replace(/\s+/g, ' ').trim();
 export const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 90);

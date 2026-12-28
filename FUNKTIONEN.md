@@ -28,7 +28,7 @@ Stand: 25.12.2026. Grundlage waren die Seiten, Menüs und Einstellungen von Tark
 | Archiv | Eingaben werden bei Prestige und Neustart archiviert und lassen sich zurückholen; Durchläufe im Vergleich | Profil |
 | Fertigkeiten, Erfolge | Eintragen oder aus dem tarkov.dev-Profil holen | Profil |
 | Log-Prüfung | Automatisch alle 4 Sekunden; Widersprüche, Spielversionen, Konten, Pause, Startdatum | Einstellungen |
-| Sicherungen | Täglich automatisch, von Hand, als Datei; vor jedem Zurücksetzen und Import | Einstellungen |
+| Sicherungen | Täglich automatisch, von Hand, als Datei; vor jedem Zurücksetzen und Import. Die Datei enthält auch Quests, Raids und Prestige aus den Logs und reicht so für den Umzug auf einen anderen PC; dort zählen sie mit den neuen Logs zusammen, Doppeltes einmal (`packLogs`, `mergeLogs` in `web/progress.js`) | Einstellungen |
 | Import | Eigene Sicherung, TarkovTracker-Sicherung, tarkov.dev-Profil | Einstellungen |
 | Nachschlagen | Munition, Panzerplatten, Bosse, Saison-Modifikatoren, Links | Nachschlagen |
 | Bedienung | Suche über alles, Rückgängig, eigene Tastenkürzel, Privatmodus, Einrichtung, Stream-Overlay | überall |

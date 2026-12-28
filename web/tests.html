@@ -77,6 +77,17 @@ const plan = (M, base, prog = {}, goal = 'unlock', pins = []) => { const st = L.
   ok('Sitzungen nach Zeit, Position aus dem Namen', sessionTime('log_2026.12.25_9-05-03_1.0') < sessionTime('log_2026.12.25_10-05-03_1.0') && SHOT.exec('2026-12-25[09-01]_1.5, 2.0, -3.0_0.0, 0.7, 0.0, 0.7_12.50 (0).png')[3] === '-3.0' && !SHOT.test('2026-12-25[09-01] (0).png'));
 }
 {
+  const Q = c => c.repeat(24), E = (t, k, q, s) => ({ t: t * 1000, k, q: Q(q), m: 'pve', s }), RA = (t, end = t + 60) => ({ load: t * 1000 - 5000, start: t * 1000, end: end * 1000, p: 'customs_preset', m: 'pve', srv: 'x' });
+  const old = { ok: true, sessions: 2, mode: 'pve', list: [{ v: '1', a: '77', n: 1 }, { v: '2', a: '77', n: 2 }], events: [E(10, 'started', 'a', 0), E(20, 'done', 'a', 1), E(30, 'started', 'b', 1)], raids: [RA(12), RA(25), RA(40, 0)], prestiges: [{ t: 5000, m: 'pve' }] };
+  const none = { ok: false, sessions: 0, events: [], raids: [], prestiges: [], list: [] }, pack = F.packLogs(old), key = l => JSON.stringify([l.events.map(e => [e.t, e.k, e.q]), l.raids.map(r => r.start), l.prestiges]);
+  const alone = F.mergeLogs(pack, none), same = F.mergeLogs(pack, old), part = F.mergeLogs(pack, { ok: true, sessions: 1, mode: 'regular', list: [{ v: '3', a: '88', n: 2 }], events: [E(30, 'started', 'b', 0), E(50, 'done', 'b', 0)], raids: [RA(45)], prestiges: [] });
+  ok('Sicherung: Logs kommen ohne Ordner mit, laufender Raid nicht', !alone.ok && alone.mode === 'pve' && alone.events.length === 3 && alone.raids.length === 2 && alone.prestiges.length === 1 && alone.sessions === 2, JSON.stringify(alone));
+  ok('Sicherung: dieselben Logs zählen nur einmal', key(same) === key(old) && same.sessions === 2 && same.list.length === 2 && same.past.events === 0, JSON.stringify(same));
+  ok('Sicherung: alte und neue Logs zusammen, Sitzung passt', part.events.length === 4 && part.raids.length === 3 && part.mode === 'regular' && part.events.map(e => part.list[e.s].v).join() === '1,2,3,3' && part.list[1].n === 1, JSON.stringify(part));
+  ok('Sicherung: zweiter Umzug verliert nichts', key(F.mergeLogs(F.packLogs(part), none)) === key(part) && F.mergeLogs({}, old) === old);
+  const bad = F.packLogs({ list: [{ v: '1' }], events: [{ t: 1, k: '<b>', q: Q('a'), m: 'pve', s: 0 }, { t: 1, k: 'done', q: 'x', m: 'pve', s: 0 }, { t: 1, k: 'done', q: Q('a'), m: 'pve', s: 9 }, null], raids: 'x', prestiges: [{ t: 'x', m: 'pve' }] }); ok('Sicherung: unbrauchbare Einträge fallen heraus', !bad.events.length && !bad.raids.length && !bad.prestiges.length && !F.packLogs(null).events.length);
+}
+{
   const R3 = (id, station, xpHour, perHour, o = {}) => ({ id, product: id, c: { station }, xpHour, perHour, xp: 5, profit: 1, time: 3600, missing: [], ...o }), b = K.bestPerStation([R3('a', 's', 9, 1), R3('b', 's', 5, 5), R3('c', 's', 1, 9), R3('d', 's', 6, 6), R3('e', 's', 99, 99, { missing: [1] }), R3('f', 't', 1, -5)]);
   ok('Günstig leveln: Top 3 je Station, gut in beidem', b.length === 2 && b[0].station === 's' && b[0].top[0].id === 'd' && b[0].top[1].id === 'b' && b[0].top.length === 3 && b[1].top.length === 1 && b[1].xpHour === 0, JSON.stringify(b.map(x => x.top.map(y => [y.id, y.score]))));
 }
