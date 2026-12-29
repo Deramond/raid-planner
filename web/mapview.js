@@ -5,6 +5,7 @@ import { BTR } from './btr.js';
 import { api } from './api.js';
 import { floorOf } from './progress.js';
 import { exitText } from './finder.js';
+import { DOCS, SEASON, docsOf } from './passdocs.js';
 
 /** Pistole: Zeichen fuer Abschuesse in einem Gebiet. */
 export const GUN = '<svg class="gun" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 3.5h1V3h1.2v.5H15V7h-3.2l-.5 1.6c-.2.7-.8 1.1-1.5 1.1H7.300L6 13.500H2.200L3.700 8C2.300 8 1 7.300 1 6zM8 7l-.4 1.500h1.900l.5-1.500z"/></svg>';
@@ -137,6 +138,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     if (on('guns')) for (const g of info.guns) mark('guns', g.position, 'MG/AGS', 'Stationary weapon: ' + M.item(g.stationaryWeapon));
     if (on('btr')) for (const x of btrStops) { const n = mark('btr', x, M.mapText(x.name), 'BTR stop: ' + M.mapText(x.name) + (info.btr.length ? '' : ' (approximate location)') + (btrLive ? '. Click if the BTR is standing here right now.' : ''), btrLive ? 'button' : 'span'); if (btrLive) n.onclick = () => { onBtr(x); drive(); }; }
     if (prefs.loot.length) for (const l of info.loot) { const kind = M.lootKind[l.lootContainer], x = LOOTOF[kind]; if (x && l.position && prefs.loot.includes(kind)) add('loot', l.position, x.sign, x.n, 'span', x.color); }
+    if (prefs.docs.length) { const { season, spots } = docsOf(info); for (const s of spots) if (prefs.docs.includes(s.k)) { const [n, sign, color] = DOCS[s.k]; add('loot doc', s.p, sign, [n + ': can spawn here', floorAt(key, s.p), s.note, season < SEASON ? `season ${season} spot` : ''].filter(Boolean).join(' · '), 'span', color); } }
     for (const n of notes) add('pin story', n.p, '✦', n.title, 'button');
     for (const o of others) add('pin other', o.p, '', o.title, 'button', o.color);
     // Weitere moegliche Orte desselben Ziels tragen dieselbe Nummer, nur blasser.
@@ -146,7 +148,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     shade();
   };
   // Ziele auf anderen Etagen abblenden; bei bekannter Position hoeher oder tiefer anzeigen.
-  const shade = () => { for (const { n, f } of crew) n.querySelector('.fl').textContent = floors.length && (floorOf(floors, f.me)?.n || null) !== mem.floor ? ' · ' + floorName(floorOf(floors, f.me)) : ''; for (const x of nodes) { if (!x.cls.startsWith('pin') && x.cls !== 'loot' && !x.cls.startsWith('find')) continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && !(x.g?.count > 1) && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
+  const shade = () => { for (const { n, f } of crew) n.querySelector('.fl').textContent = floors.length && (floorOf(floors, f.me)?.n || null) !== mem.floor ? ' · ' + floorName(floorOf(floors, f.me)) : ''; for (const x of nodes) { if (!x.cls.startsWith('pin') && !x.cls.startsWith('loot') && !x.cls.startsWith('find')) continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && !(x.g?.count > 1) && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
 
   const turn = p => { const [ax, ay] = project(key, p.x, p.z), [bx, by] = project(key, p.x + p.fx, p.z + p.fz); return `rotate(${Math.atan2(bx - ax, ay - by) * 180 / Math.PI}deg)`; };
   const crew = friends.map(f => {
@@ -276,20 +278,30 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
   };
 
   const tool = (label, title, active, fn, cls = '') => { const x = document.createElement('button'); x.textContent = label; x.title = title; x.className = (active ? 'on ' : '') + cls; x.onclick = () => { fn(); buildTools(); }; tools.append(x); return x; };
+  const mhead = (d, text) => { const h = document.createElement('p'); h.className = 'mhead'; h.textContent = text; d.append(h); };
+  /** Gruppe im Filter: alle an oder aus, darunter einzeln. pref: Einstellung mit den gewaehlten Arten, all: Art -> Name, n: Anzahl je Art auf dieser Karte. */
+  const group = (d, pref, id, [name, sign, color, all], n) => {
+    const kinds = Object.keys(all), here = kinds.filter(k => n[k]); if (!here.length) return;
+    const row = (parent, label, count, sign, color) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; l.append(i); if (sign) { const s = document.createElement('b'); s.className = 'lsign'; s.style.background = color; s.textContent = sign; l.append(s); } l.append(`${label} (${count})`); parent.append(l); return i; };
+    const set = (kinds, val) => { prefs[pref] = [...prefs[pref].filter(k => !kinds.includes(k)), ...(val ? kinds : [])]; onPref(pref, prefs[pref]); build(); draw(true); };
+    const g = row(d, name, here.reduce((s, k) => s + n[k], 0), sign, color), subs = [];
+    const sync = () => { const c = here.filter(k => prefs[pref].includes(k)).length; g.checked = c === here.length; g.indeterminate = c > 0 && c < here.length; subs.forEach(([k, i]) => { i.checked = prefs[pref].includes(k); }); };
+    g.onchange = () => { set(kinds, g.checked); sync(); };
+    if (here.length > 1) { const x = document.createElement('details'), s = document.createElement('summary'), key = pref + ':' + id; s.textContent = 'Pick individually'; x.append(s); x.open = !!mem[key]; x.ontoggle = () => { mem[key] = x.open; }; for (const k of here) { const i = row(x, all[k], n[k], ...(pref === 'docs' ? DOCS[k].slice(1, 3) : [])); i.onchange = () => { set([k], i.checked); sync(); }; subs.push([k, i]); } d.append(x); }
+    sync();
+  };
   /** Beute: je Gruppe an oder aus, darunter die einzelnen Behaelterarten dieser Karte. */
   const lootMenu = d => {
     const n = {}; for (const l of info.loot) { const k = M.lootKind[l.lootContainer]; n[k] = (n[k] || 0) + 1; }
-    const h = document.createElement('p'); h.className = 'mhead'; h.textContent = info.loot.length ? 'Loot' : 'Loot: no data for this map'; d.append(h);
-    const row = (parent, label, count, color, sign) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; l.append(i); if (sign) { const s = document.createElement('b'); s.className = 'lsign'; s.style.background = color; s.textContent = sign; l.append(s); } l.append(`${label} (${count})`); parent.append(l); return i; };
-    const set = (kinds, val) => { prefs.loot = [...prefs.loot.filter(k => !kinds.includes(k)), ...(val ? kinds : [])]; onPref('loot', prefs.loot); build(); draw(true); };
-    for (const [id, [name, sign, color, all]] of Object.entries(LOOT)) {
-      const kinds = Object.keys(all), here = kinds.filter(k => n[k]); if (!here.length) continue;
-      const g = row(d, name, here.reduce((s, k) => s + n[k], 0), color, sign), subs = [];
-      const sync = () => { const c = here.filter(k => prefs.loot.includes(k)).length; g.checked = c === here.length; g.indeterminate = c > 0 && c < here.length; subs.forEach(([k, i]) => { i.checked = prefs.loot.includes(k); }); };
-      g.onchange = () => { set(kinds, g.checked); sync(); };
-      if (here.length > 1) { const x = document.createElement('details'), s = document.createElement('summary'); s.textContent = 'Pick individually'; x.append(s); x.open = !!mem['loot:' + id]; x.ontoggle = () => { mem['loot:' + id] = x.open; }; for (const k of here) { const i = row(x, all[k], n[k]); i.onchange = () => { set([k], i.checked); sync(); }; subs.push([k, i]); } d.append(x); }
-      sync();
-    }
+    mhead(d, info.loot.length ? 'Loot' : 'Loot: no data for this map');
+    for (const [id, g] of Object.entries(LOOT)) group(d, 'loot', id, g, n);
+  };
+  /** Battlepass-Dokumente dieser Karte. */
+  const docMenu = d => {
+    const { season, spots } = docsOf(info), n = {}; for (const s of spots) n[s.k] = (n[s.k] || 0) + 1;
+    mhead(d, season ? 'Battle Pass' : 'Battle Pass: no known spots on this map');
+    group(d, 'docs', 'all', ['Document spawns', 'D', '#f4efe0', Object.fromEntries(Object.entries(DOCS).map(([k, x]) => [k, x[0]]))], n);
+    if (season && season < SEASON) { const p = document.createElement('p'); p.className = 'small dim mnote'; p.textContent = `Season ${season} spots. The game data has none for season ${SEASON} yet.`; d.append(p); }
   };
   const seen = () => groups.filter(g => (g.kind === 'story' ? prefs.story : g.kind === 'start' ? prefs.start : g.kind === 'rest' ? prefs.rest : true));
   let open = mem.menu || false;
@@ -306,7 +318,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     const box = (label, val, fn, c) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.checked = val; i.onchange = () => { fn(i.checked); build(); draw(true); }; l.append(i); if (c) { const s = document.createElement('i'); s.style.background = c; l.append(s); } l.append(label); d.append(l); };
     for (const [k, [n, c]] of Object.entries(LAYERS)) if (k !== 'btr' || btr || btrStops.length) box(n, on(k), x => { prefs.layers = { ...prefs.layers, [k]: x }; onPref('layers', prefs.layers); }, c);
     for (const [k, n, c] of [['rest', 'Optional route', '#69b4d8'], ['story', 'Active story steps', '#c9a6e8'], ['start', 'Startable story chapters', '#c9a6e8']]) box(`${n} (${groups.filter(g => g.kind === k).length})`, prefs[k], x => { prefs[k] = x; if (!x && pop && (k === 'rest') === !!pop.q) openPop(null); onPref(k, x); }, c);
-    lootMenu(d);
+    lootMenu(d); docMenu(d);
     box('Show names', prefs.names, x => { prefs.names = x; onPref('names', x); });
     box('Coordinates at the cursor', prefs.cursor, x => { prefs.cursor = x; onPref('cursor', x); if (!x) coords.hidden = true; });
     tools.append(d);

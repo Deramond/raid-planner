@@ -7,7 +7,7 @@ import { exitNeeds } from './logic.js';
 /** Art eines Eintrags: [Name, Rang in der Trefferliste]. */
 export const KINDS = { key: ['Key', 0], quest: ['Quest item', 1], figurine: ['Figurine', 2], item: ['Item', 3], container: ['Container', 4], boss: ['Boss', 5], exit: ['Exit', 6], transit: ['Transit', 7], switch: ['Switch', 8], gun: ['Stationary weapon', 9], btr: ['BTR stop', 10] };
 /** Lose Beute mancher Karten unterscheidet sich je Variante; steht ein Fund nur in einer, wird das genannt. */
-const ONLY = { factory: 'only by day', 'night-factory': 'only at night', 'ground-zero': 'only below level 21', 'ground-zero-21': 'only from level 21', 'the-lab-dark': 'only in the dark Lab', 'the-lab': 'not in the dark Lab' };
+export const ONLY = { factory: 'only by day', 'night-factory': 'only at night', 'ground-zero': 'only below level 21', 'ground-zero-21': 'only from level 21', 'the-lab-dark': 'only in the dark Lab', 'the-lab': 'not in the dark Lab' };
 /** Bedingungen eines Ausgangs als Text. */
 export const exitText = (M, e) => [e.faction === 'shared' ? 'needs PMC and Scav together or is open to both' : '', e.switches?.length ? 'needs a switch first' : '', ...(e.faction === 'scav' ? [] : exitNeeds(e)).map(t => `needs ${t.n > 1 ? t.n.toLocaleString('en-US') + '× ' : ''}${[t.id, ...t.or].map(M.item).join(' or ')}`)].filter(Boolean).join(', ');
 
