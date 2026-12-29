@@ -324,13 +324,35 @@ namespace RaidPlaner
             return null;
         }
 
-        // Aufraeumen (nur wenn eingeschaltet): neue Positions-Screenshots wandern nach einer Minute in den Papierkorb.
+        // Aufraeumen (Standard an): neue Positions-Screenshots wandern nach einer Minute in den Papierkorb.
+        // data/shotclean.txt: "off" oder der Zeitpunkt des Einschaltens. Was aelter ist, bleibt liegen.
         static DateTime cleanSince = DateTime.MaxValue;
+        static string CleanFile { get { return Path.Combine(data, "shotclean.txt"); } }
+        static void SetClean(bool on)
+        {
+            var t = on ? DateTime.UtcNow : DateTime.MaxValue;
+            File.WriteAllText(CleanFile, on ? t.ToString("o", CultureInfo.InvariantCulture) : "off");
+            cleanSince = t;
+        }
+        static void LoadClean()
+        {
+            string s = File.Exists(CleanFile) ? File.ReadAllText(CleanFile).Trim() : ""; DateTime t;
+            if (s == "off") cleanSince = DateTime.MaxValue;
+            else if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out t)) cleanSince = t.ToUniversalTime();
+            else SetClean(true);
+        }
+        // Beide Zeiten pruefen: eine hineinkopierte alte Datei ist neu erstellt, aber alt geschrieben.
+        public static bool MayClean(DateTime created, DateTime written, DateTime since, DateTime now)
+        {
+            return created >= since && written >= since && now - written >= TimeSpan.FromSeconds(60);
+        }
         static readonly SortedDictionary<long, string> seenShots = new SortedDictionary<long, string>();
 
         static void Recycle(FileInfo f)
         {
-            if (f.CreationTimeUtc < cleanSince || DateTime.UtcNow - f.LastWriteTimeUtc < TimeSpan.FromSeconds(60)) return;
+            if (!MayClean(f.CreationTimeUtc, f.LastWriteTimeUtc, cleanSince, DateTime.UtcNow)) return;
+            // Ist die Datei gerade offen, gar nicht erst versuchen: Windows zeigte sonst alle paar Sekunden ein Fehlerfenster.
+            try { using (f.Open(FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } } catch (IOException) { return; } catch (UnauthorizedAccessException) { return; }
             try { Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f.FullName, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); }
             catch (IOException) { } catch (OperationCanceledException) { } catch (UnauthorizedAccessException) { } // bleibt liegen, die Position gilt trotzdem
         }
@@ -369,7 +391,7 @@ namespace RaidPlaner
                 if (nums.Count == 8)
                 {
                     string js = "{\"t\":" + t + ",\"v\":[" + string.Join(",", nums.ToArray()) + "]}";
-                    if (cleanSince != DateTime.MaxValue) { lock (seenShots) seenShots[t] = js; Recycle(f); }
+                    if (cleanSince != DateTime.MaxValue) lock (seenShots) { seenShots[t] = js; Recycle(f); }
                     l.Add(new KeyValuePair<long, string>(t, js));
                 }
             }
@@ -482,12 +504,14 @@ namespace RaidPlaner
                 {
                     string d = Body(x).Trim().Trim('"').Replace("\\\\", "\\");
                     if (d.StartsWith(@"\\") || !Directory.Exists(d)) { SendJson(x, 400, "{\"error\":\"Folder not found\"}"); return; }
+                    // Neuer Ordner: Was dort schon liegt, wird nicht aufgeraeumt.
+                    if (cleanSince != DateTime.MaxValue) SetClean(true);
                     File.WriteAllText(Path.Combine(data, "shotdir.txt"), d);
                     SendJson(x, 200, "{\"ok\":true}"); return;
                 }
                 if (p == "/api/shotclean")
                 {
-                    cleanSince = Body(x).Trim() == "true" ? DateTime.UtcNow : DateTime.MaxValue;
+                    SetClean(Body(x).Trim() == "true");
                     SendJson(x, 200, "{\"ok\":true}"); return;
                 }
                 if (p == "/api/backup")
@@ -569,6 +593,7 @@ namespace RaidPlaner
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             ServicePointManager.DefaultConnectionLimit = 8;
             Logs.Dir = FindLogs();
+            LoadClean();
             var l = new HttpListener();
             l.Prefixes.Add(origin + "/");
             l.Start();

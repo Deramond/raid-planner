@@ -11,7 +11,7 @@ Funktionsumfang, Datenquellen und Dateien je Aufgabe stehen in `FUNKTIONEN.md`. 
 
 ## Regeln
 - Das Repo ist **öffentlich**. Nie Fortschritt, Logs, Konto-IDs, Einladungscodes oder andere persönliche Daten einchecken. `data/` und `.claude/` bleiben ignoriert.
-- Spielordner und Logs nur lesen, nie verändern.
+- Spielordner und Logs nur lesen, nie verändern. Einzige Ausnahme: das Aufräumen neuer Positions-Screenshots im Screenshot-Ordner.
 - Anfragen an fremde Dienste ohne persönliche Angaben (User-Agent `eft-raid-planer/1.0`).
 - Bilder und Texte aus dem Wiki werden von dort geladen, nicht ins Repo kopiert.
 
@@ -56,6 +56,7 @@ Ein Push auf `main` startet `.github/workflows/pages.yml`, nach etwa einer Minut
 - Story: nur aktive Schritte zeigen, startbare Kapitel per Filter. Ziele ohne klaren Ort bekommen keinen Marker.
 - Ziel „Prestige“: nur Quests und Story-Schritte, die das nächste Prestige zwingend verlangt.
 - Zusätzliches wie Figuren-Route und BTR ist abschaltbar und standardmäßig aus.
+- Positions-Screenshots werden standardmäßig aufgeräumt (abschaltbar), nur neue und nie andere Dateien. Auf der Website erst nach einem Klick auf „Allow cleanup“, weil der Browser die Freigabe verlangt und endgültig löscht.
 - Kartensuche: Treffer getrennt nach „This map“ und „Other maps“.
 
 ## Von Hand gepflegte Daten

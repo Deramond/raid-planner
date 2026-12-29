@@ -19,7 +19,7 @@ import { departures } from './logparse.js';
 import { indexOf, search, mapsOf } from './finder.js';
 import { DOCS, SEASON, docsOf } from './passdocs.js';
 import * as C from './core.js';
-import { WEB } from './api.js';
+import { WEB, mayClean } from './api.js';
 const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'OK    ' : 'FEHLER'} ${n} ${c ? '' : x}`);
 const map = (id, n) => ({ id, normalizedName: n, raidDuration: 40, bosses: [], extracts: [] });
 const T = (id, o = {}) => ({ id, trader: 't', minPlayerLevel: 1, factionName: 'Any', taskRequirements: [], traderRequirements: [], failConditions: [], objectives: [], experience: 0, ...o });
@@ -196,6 +196,7 @@ const plan = (M, base, prog = {}, goal = 'unlock', pins = []) => { const st = L.
   ok('Story: nicht gewählter Weg zählt nicht', F.chapterState(c, { [c.steps[0].key]: 1, [c.steps[2].key]: 1 }, { [c.groups[1].key]: 1 }).complete && !F.chapterState(c, {}, {}).complete && F.chapterState(c, {}, {}).total === 1 && F.chapterState(c, { [c.steps[0].key]: 1 }, {}).undecided === 2);
   const p = F.parsePlayer({ info: { experience: 4500, side: 'Bear', memberCategory: 2, prestigeLevel: 3 }, skills: { Common: [{ Id: 'Endurance', Progress: 1250 }, { Id: 'BotReload', Progress: 900 }] } }, lv); ok('Profil-Import', p.level === 2 && p.prestige === 3 && p.edition === 4 && p.skills.Endurance === 12 && !p.skills.BotReload && F.parsePlayer({}, lv) === null);
   const M = mk([T('a', { objectives: [V('a1', 'W')] })]); M.hideout = s; const b = F.parseTrackerBackup({ pve: { level: 9, taskCompletions: { a: { complete: true, timestamp: 5 }, zz: { complete: true } }, hideoutModules: { 'w-1': { complete: true } } } }, M); ok('TarkovTracker-Import', b.pve.manual.a.s === 'done' && !b.pve.manual.zz && b.pve.hide.w === 1 && b.pve.level === 9 && F.parseTrackerBackup({ x: 1 }, M) === null);
+  ok('Aufräumen: nur neue Screenshots, frühestens nach einer Minute', mayClean(5e5, 4e5, 5.6e5) && !mayClean(5e5, 4e5, 5.59e5) && !mayClean(3e5, 4e5, 9e5) && !mayClean(5e5, undefined, 9e5) && !mayClean(undefined, 4e5, 9e5));
   ok('Raid-Uhr wird aus Screenshots gemessen', F.clockOffset(1798156106000, 22.65) === 0 && F.clockOffset(1798156106000, 1.65) === 3 * 36e5 && F.clockOffset(1798156106000, 22.2) === null);
   { const at = (k, x, y, z) => floorAt(k, { x, y, z }), got = [at('shoreline', -218, 3, -86), at('shoreline', -271, 0, -354), at('reserve', -120, 6, 60), at('customs', 254, 12, -19), at('factory', 29.7, 5.1, -21.1), at('streets-of-tarkov', 270, -1, 381), at('woods', 0, 0, 0)].join(); { const lab = { id: '5', description: 'T', position: { x: 1, y: -7, z: 1 } }, e6 = { name: 'E6', faction: 'pmc', position: { x: 2, y: -8, z: 1 } }, i = { extracts: [e6], transits: [lab] }; ok('Ausgang am Ort: der nächste zählt', L.exitNeeds(L.exitAt(i, lab.position)).length === 1 && L.exitAt(i, lab.position, 'E6') === e6 && L.exitAt(i, e6.position) === e6); } ok('Etage am Ort', got === '3rd floor,Main floor,5th floor,4th floor,2nd floor,Underground,', got); }
   { const at = (y, z) => floorAt('customs', { x: 50, y, z }), got = [at(5, -55), at(9, -55), at(5, 20)].join(); ok('Etage im Lagerhaus 17 auf Customs', got === '2nd floor,3rd floor,Main floor', got); }

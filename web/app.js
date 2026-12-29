@@ -13,7 +13,7 @@ import * as TeamView from './v_team.js';
 import * as Crafts from './v_crafts.js';
 import * as Team from './team.js';
 import { MAPS } from './maps.js';
-import { WEB, canPick, folders, regrant } from './api.js';
+import { WEB, canPick, folders, cleanup, regrant } from './api.js';
 import { gameClock } from './progress.js';
 import { $, esc, num, keyName, opt, openWiki, toast, ago, traderName, STATUS } from './ui.js';
 
@@ -26,6 +26,7 @@ const VIEWS = { home: Home.view, raid: Raid.view, team: TeamView.view, quests: Q
 function notice() {
   const pick = (k, t) => (folders[k] === 'none' ? `<button data-a="fpick" data-k="${k}">${t}</button>` : ''), none = folders.logs === 'none' || folders.shots === 'none';
   return !WEB ? '' : folders.logs === 'ask' || folders.shots === 'ask' ? '<p>The browser needs your permission again to read your Tarkov folders. Choose “Allow on every visit” to skip this next time.</p><button class="go" data-a="fgrant">Reconnect folders</button>'
+    : folders.shots === 'ok' && cleanup.state === 'ask' ? '<p>Keep your screenshot folder tidy: the planner can delete new position screenshots one minute after you take them. Your position stays on the map. The browser deletes them for good, not into the Recycle Bin. Older screenshots and other files are never touched.</p><button class="go" data-a="cleanon">Allow cleanup</button><button data-a="cleanoff">No thanks</button>'
     : !none || S.prefs.noFolders ? '' : !canPick ? '<p>This browser cannot read your Tarkov folders. Use Chrome or Edge on your PC for automatic quests and your live position. Everything else also works here.</p><button data-a="fskip">OK</button>'
       : `<p>Connect your Tarkov folders so that quests and your position update automatically. Usually C:\\Battlestate Games\\EFT\\Logs and Documents\\Escape from Tarkov\\Screenshots. The site can only read them.</p>${pick('logs', 'Choose Logs folder')}${pick('shots', 'Choose Screenshots folder')}<button data-a="fskip">Not now</button>`;
 }

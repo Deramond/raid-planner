@@ -7,6 +7,8 @@ export const WEB = location.hostname !== 'localhost' || q.has('web');
 export const canPick = 'showDirectoryPicker' in window;
 /** Zustand der Ordner: none = nie gewaehlt, ask = Browser verlangt erneute Freigabe, ok = lesbar. */
 export const folders = { logs: 'none', shots: 'none' };
+/** Aufraeumen der Positions-Screenshots im Browser: ask = wartet auf die Schreibfreigabe, on, off = abgelehnt. */
+export const cleanup = { state: 'ask' };
 
 /* ---------- Speicher im Browser ---------- */
 let dbJob;
@@ -50,11 +52,11 @@ export async function pickFolder(kind) {
 }
 export async function useFolder(kind, h) {
   const x = await resolve(kind, h); if (!x) return kind === 'logs' ? 'No Tarkov logs in this folder. Choose the “Logs” folder in the game directory.' : 'This is not the screenshot folder. Choose “Documents\\Escape from Tarkov\\Screenshots”.';
-  handles[kind] = x; folders[kind] = 'ok'; if (kind === 'logs') { sessions = null; await put('sessions', {}); } else shots.clear();
+  handles[kind] = x; folders[kind] = 'ok'; if (kind === 'logs') { sessions = null; await put('sessions', {}); } else { shots.clear(); await put('gone', []); if ((await get('shotclean'))?.since) await put('shotclean', { since: Date.now() }); } // was dort schon liegt, bleibt
   await put('dir:' + kind, x); navigator.storage?.persist?.(); return '';
 }
 /** Nach einem Neustart des Browsers die Freigabe erneuern; ebenfalls nur aus einem Klick. */
-export async function regrant() { for (const k of ['logs', 'shots']) if (folders[k] === 'ask') { try { await handles[k].requestPermission({ mode: 'read' }); } catch { /* bleibt auf ask */ } await check(k); } return folders.logs !== 'ask' && folders.shots !== 'ask'; }
+export async function regrant() { for (const k of ['logs', 'shots']) if (folders[k] === 'ask') { for (const mode of k === 'shots' && rule?.since ? ['readwrite', 'read'] : ['read']) if (folders[k] === 'ask') { try { await handles[k].requestPermission({ mode }); } catch { /* bleibt auf ask */ } await check(k); } } return folders.logs !== 'ask' && folders.shots !== 'ask'; }
 
 /* ---------- Logs ---------- */
 let sessions = null, lastLogs = null, checked = false;
@@ -98,12 +100,34 @@ async function readBtr() {
 
 /* ---------- Screenshots ---------- */
 const shots = new Map(); // Name -> Eintrag; der Name aendert sich nie
+// Aufraeumen: kv "shotclean" ist { since } (erlaubt) oder { off }, "gone" sind die Positionen schon geloeschter Dateien.
+// Der Browser loescht endgueltig, ohne Papierkorb. Deshalb erst nach einem Klick und nie, was vor der Erlaubnis entstand.
+let rule = null;
+const writable = async h => !!h && (!h.queryPermission || await h.queryPermission({ mode: 'readwrite' }) === 'granted');
+async function checkClean() { rule = await get('shotclean') || null; cleanup.state = rule?.off ? 'off' : rule?.since && await writable(handles.shots) ? 'on' : 'ask'; }
+export const mayClean = (t, since, now) => since > 0 && t >= since && now - t >= 6e4;
+/** Einschalten muss direkt aus einem Klick kommen. Liefert, ob der gewuenschte Zustand gilt. */
+async function setClean(on) {
+  if (!on) await put('shotclean', { off: true });
+  else {
+    try { await handles.shots?.requestPermission?.({ mode: 'readwrite' }); } catch { /* abgelehnt */ }
+    if (!await writable(handles.shots)) return false; await put('shotclean', { since: (await get('shotclean'))?.since || Date.now() });
+  }
+  await checkClean(); return true;
+}
 async function readShots() {
-  await load(); if (folders.shots === 'ok') await check('shots'); if (folders.shots !== 'ok') return JSON.stringify({ ok: false, dir: '', shots: [] });
+  await load(); if (folders.shots === 'ok') await check('shots'); await checkClean(); if (folders.shots !== 'ok') return JSON.stringify({ ok: false, dir: '', shots: [] });
   const list = []; for await (const [n, h] of handles.shots.entries()) if (h.kind === 'file' && SHOT.test(n)) list.push([n, h]);
   list.sort((a, b) => (a[0] < b[0] ? 1 : -1)); const now = list.slice(0, 200);
+  let gone = await get('gone') || []; for (const [n, x] of gone) shots.set(n, x);
   for (const [n, h] of now) if (!shots.has(n)) try { shots.set(n, { t: (await h.getFile()).lastModified, v: SHOT.exec(n).slice(1, 9).map(Number) }); } catch { /* wird gerade geschrieben */ }
-  return JSON.stringify({ ok: true, clean: false, dir: handles.shots.name, shots: now.map(x => shots.get(x[0])).filter(x => x && x.v.every(Number.isFinite)).sort((a, b) => a.t - b.t) });
+  const old = cleanup.state === 'on' ? now.filter(([n]) => mayClean(shots.get(n)?.t, rule.since, Date.now())) : [];
+  if (old.length) { // erst die Position merken, dann loeschen
+    const known = new Map(gone); for (const [n] of old) known.set(n, shots.get(n)); gone = [...known].sort((a, b) => b[1].t - a[1].t).slice(0, 200); await put('gone', gone);
+    for (const [n] of old) try { await handles.shots.removeEntry(n); } catch { /* gerade gesperrt: naechstes Mal */ }
+  }
+  const all = [...new Set([...now, ...gone].map(x => x[0]))].map(n => shots.get(n));
+  return JSON.stringify({ ok: true, clean: cleanup.state === 'on', dir: handles.shots.name, shots: all.filter(x => x && x.v.every(Number.isFinite)).sort((a, b) => a.t - b.t).slice(-200) });
 }
 
 /* ---------- Spieldaten ---------- */
@@ -124,6 +148,7 @@ async function inBrowser(url, opt) {
     if (p === '/api/state') return await saveState(opt.body) ? json({ ok: true }) : json({ error: 'stale' }, 409); const b = JSON.parse(opt.body);
     if (p === '/api/backup') { await backup(String(b).replace(/[^a-z]/g, '')); return json({ ok: true }); }
     if (p === '/api/backup-delete') { await ask('backups', 'readwrite', o => o.delete(b)); return json({ ok: true }); }
+    if (p === '/api/shotclean') return json({ ok: await setClean(b === true) });
     return json({}, 404);
   }
   if (p === '/api/state') return json(await get('state') || '{}'); if (p === '/api/logs') return json(await readLogs()); if (p === '/api/btr') return json(await readBtr()); if (p === '/api/pos') return json(await readShots());

@@ -33,6 +33,13 @@ try {
     [IO.File]::AppendAllText("$logs\log_2026.12.25_10-05-03_1.0.0.1\x application_000.log", "2026-12-25 10:06:00.000|1.0|Info|application|Session mode: Regular`n")
     $json = $store.ToJson() | ConvertFrom-Json
     Test-That 'Laufende Sitzung wird weitergelesen' ($json.mode -eq 'regular') $json.mode
+
+    # Aufraeumen: nur Screenshots, die nach dem Einschalten entstanden und mindestens eine Minute alt sind.
+    $on = [datetime]'2026-12-29T12:00:00'; $new = $on.AddMinutes(5); $old = $on.AddDays(-1)
+    Test-That 'Neuer Screenshot wird nach einer Minute aufgeraeumt' ([RaidPlaner.App]::MayClean($new, $new, $on, $new.AddSeconds(60)))
+    Test-That 'Vorher bleibt er liegen' (-not [RaidPlaner.App]::MayClean($new, $new, $on, $new.AddSeconds(59)))
+    Test-That 'Aeltere und hineinkopierte alte bleiben liegen' (-not [RaidPlaner.App]::MayClean($old, $old, $on, $new) -and -not [RaidPlaner.App]::MayClean($new, $old, $on, $new.AddHours(1)))
+    Test-That 'Ausgeschaltet wird nichts aufgeraeumt' (-not [RaidPlaner.App]::MayClean($new, $new, [datetime]::MaxValue, $new.AddHours(1)))
 }
 finally { if (Test-Path $logs) { Remove-Item $logs -Recurse -Force } }
 "`n$script:failed Fehler"
