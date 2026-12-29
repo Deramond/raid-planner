@@ -57,10 +57,11 @@ Ein Push auf `main` startet `.github/workflows/pages.yml`, nach etwa einer Minut
 - Ziel „Prestige“: nur Quests und Story-Schritte, die das nächste Prestige zwingend verlangt.
 - Zusätzliches wie Figuren-Route und BTR ist abschaltbar und standardmäßig aus.
 - Positions-Screenshots werden standardmäßig aufgeräumt (abschaltbar), nur neue und nie andere Dateien. Auf der Website erst nach einem Klick auf „Allow cleanup“, weil der Browser die Freigabe verlangt und endgültig löscht.
+- Keycard-Räume in The Lab sind in der Farbe ihrer Karte markiert, standardmäßig an.
 - Kartensuche: Treffer getrennt nach „This map“ und „Other maps“.
 
 ## Von Hand gepflegte Daten
-Nach Spiel-Patches prüfen: `storymap.js`, `prestige.js`, `figurines.js`, `btr.js`, `floors.js`, `maps.js`, `passdocs.js` (neue Saison) sowie `FIX`, `EXIT_NEEDS` und `TRANSIT_NEEDS` in `logic.js` und der Text zur Koffer-Entscheidung (`viewCase` in `v_profile.js`).
+Nach Spiel-Patches prüfen: `storymap.js`, `prestige.js`, `figurines.js`, `btr.js`, `floors.js`, `maps.js`, `passdocs.js` (neue Saison), `keycards.js` sowie `FIX`, `EXIT_NEEDS` und `TRANSIT_NEEDS` in `logic.js` und der Text zur Koffer-Entscheidung (`viewCase` in `v_profile.js`).
 
 ## Noch offen
 - Prestige-Route und Live-BTR sind nicht in einem echten Raid geprüft, ebenso wenig die Such-Fundorte im Spiel.

@@ -18,6 +18,7 @@ import { ROUTES, tourOf, readBtr, btrMarks, stopKey } from './btrlive.js';
 import { departures } from './logparse.js';
 import { indexOf, search, mapsOf } from './finder.js';
 import { DOCS, SEASON, docsOf } from './passdocs.js';
+import { CARDS, cardRooms } from './keycards.js';
 import * as C from './core.js';
 import { WEB, mayClean } from './api.js';
 const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'OK    ' : 'FEHLER'} ${n} ${c ? '' : x}`);
@@ -277,6 +278,8 @@ for (const mode of ['regular', 'pve']) {
     ok(`${mode}: Kartensuche ohne leere Einträge`, Object.values(ix).every(m => [...m.values()].every(e => e.n && e.spots.length && e.spots.every(s => Number.isFinite(s.p.x + s.p.y + s.p.z)))), Object.entries(ix).flatMap(([k, m]) => [...m.values()].filter(e => !e.n || e.spots.some(s => !Number.isFinite(s.p.x + s.p.y + s.p.z))).map(e => k + e.id)).slice(0, 5).join()); }
   { const l = Object.entries(M.info).filter(([k]) => MAPS[k]).map(([k, i]) => [k, docsOf(i)]).filter(x => x[1].season), names = Object.values(DOCS).every(d => d[3].every((id, i) => M.names[id + ' Name'] === `${d[0]} (Season ${i + 1})`));
     ok(`${mode}: Battlepass-Dokumente auf ${l.length} Karten`, l.length >= 11 && names && l.every(([, d]) => d.spots.length >= 28 && new Set(d.spots.map(s => s.k)).size >= 2), l.map(([k, d]) => `${k} ${d.spots.length}`).join()); }
+  { const l = cardRooms(M.info['the-lab']), un = M.info['the-lab'].locks.filter(x => CARDS[x.key] && !CARDS[x.key][2].some(r => Math.hypot(r[2] - x.position.x, r[3] - x.position.z) < 15)).length;
+    ok(`${mode}: Keycard-Räume in The Lab`, l.length === 9 && !un && Object.keys(CARDS).every(k => M.names[k + ' Name'] && l.some(r => r.key === k)) && l.filter(r => r.card === 'Black').map(r => r.short + floorAt('the-lab', r.p)).sort().join() === 'G12Main floor,R222nd floor' && !cardRooms(M.info.customs).length, un + ' ' + l.map(r => r.card + ' ' + r.short + ' ' + floorAt('the-lab', r.p)).join()); }
   const sp = spread([[0, 0], [0, 0], [1, 1], [5, 0], [100, 100], [101, 100], [3, 3], [2, 2]], 23); ok(`${mode}: Kartennummern überdecken sich nicht`, sp.every((a, i) => sp.every((b, j) => i === j || Math.hypot(a[0] - b[0], a[1] - b[1]) > 22)));
   { const bad = [], keys = new Set(Object.values(M.info).flatMap(i => i.locks.map(l => l.key))); let n = 0, pics = 0;
     for (const k in FIGSPOTS) for (const s of FIGSPOTS[k]) {

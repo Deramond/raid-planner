@@ -6,6 +6,7 @@ import { api } from './api.js';
 import { floorOf } from './progress.js';
 import { exitText } from './finder.js';
 import { DOCS, SEASON, docsOf } from './passdocs.js';
+import { cardRooms } from './keycards.js';
 
 /** Pistole: Zeichen fuer Abschuesse in einem Gebiet. */
 export const GUN = '<svg class="gun" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 3.5h1V3h1.2v.5H15V7h-3.2l-.5 1.6c-.2.7-.8 1.1-1.5 1.1H7.300L6 13.500H2.200L3.700 8C2.300 8 1 7.300 1 6zM8 7l-.4 1.500h1.900l.5-1.500z"/></svg>';
@@ -35,7 +36,7 @@ const FLOORNAME = { '2nd Floor': '2nd floor', '3rd Floor': '3rd floor', '4th Flo
 export const LAYERS = {
   pmc: ['PMC extracts', '#8fd18c'], shared: ['Shared PMC and Scav extracts', '#c9b458'], scav: ['Scav extracts', '#c9a27a'], transit: ['Transits to other maps', '#b79be0'],
   spawnPmc: ['PMC spawns', '#7fb0c9'], spawnScav: ['Scav spawns', '#a08a6a'], boss: ['Boss areas with chance', '#e0705f'],
-  locks: ['Locked doors', '#d8c15a'], switches: ['Switches', '#9ad0c0'], guns: ['Stationary weapons', '#b0b4b8'], hazards: ['Mines and snipers', '#e0705f'], btr: ['BTR path and stops', '#ff7ac8'],
+  cards: ['Keycard rooms', 'linear-gradient(90deg, #dc3030 33%, #2fae55 33% 66%, #2f7de0 66%)'], locks: ['Locked doors', '#d8c15a'], switches: ['Switches', '#9ad0c0'], guns: ['Stationary weapons', '#b0b4b8'], hazards: ['Mines and snipers', '#e0705f'], btr: ['BTR path and stops', '#ff7ac8'],
 };
 /** Beute-Gruppen: Name, Zeichen, Farbe, Behaelterarten. */
 export const LOOT = {
@@ -86,7 +87,7 @@ const btrText = b => (b.state === 'soon' ? `enters in about ${span(b.eta)}` : b.
 export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop = null, popHtml, onPop, me = null, trail = [], friends = [], notes = [], btrLive = null, onBtr, find = null, onSeek }) {
   const m = MAPS[key], S = 10; // 1 Karteneinheit = 10 px in der Ebene
   const mem = memory[key] ||= { floor: null, view: null, follow: false, shot: 0 };
-  const floors = floorsOf(key), on = k => !!prefs.layers[k], btr = BTR[key], btrStops = info.btr.length ? info.btr : btr?.stops || [];
+  const floors = floorsOf(key), on = k => !!(prefs.layers[k] ?? k === 'cards'), rooms = cardRooms(info), btr = BTR[key], btrStops = info.btr.length ? info.btr : btr?.stops || [];
   const [a, b] = m.bounds.map(p => project(key, p[0], p[1]));
   const box = { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) };
   el.innerHTML = '<div class="layer"></div><svg class="route" aria-hidden="true"><g class="btr"></g><g class="zones"></g><polyline class="path" fill="none" stroke="#e58a3c" stroke-width="2.5" stroke-dasharray="7 5"/><polyline class="opt" fill="none" stroke="#69b4d8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/><g class="ftrails"></g><polyline class="trail" fill="none" stroke="#7fd0f0" stroke-width="2" stroke-opacity=".65"/><g class="leads"></g></svg><div class="pts"></div><div class="qpop" role="dialog" aria-label="Quest preview" hidden></div><div class="mapfind"><input type="search" placeholder="Search key, item, container, exit …" aria-label="Search this map" autocomplete="off" spellcheck="false"><div class="fbox" hidden></div><div class="tip" hidden></div></div><div class="maptools"></div><div class="keyline"></div><div class="credit"></div><div class="coords" hidden></div>';
@@ -133,7 +134,9 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     if (on('spawnPmc')) for (const s of thin(info.spawns.filter(s => s.categories.includes('player') && (s.sides.includes('pmc') || s.sides.includes('all'))), 12)) mark('spawnPmc', s.position, '', 'PMC spawn');
     if (on('spawnScav')) for (const s of thin(info.spawns.filter(s => s.categories.includes('player') && s.sides.includes('scav')), 12)) mark('spawnScav', s.position, '', 'Scav spawn');
     if (on('boss')) for (const z of info.bossZones) for (const l of z.zones) mark('boss', l.p, `${M.mapText(z.mob)} ${Math.round(z.chance * 100)} %`, `${M.mapText(z.mob)}: ${Math.round(z.chance * 100)} % chance per raid, ${Math.round(l.chance * 100)} % of that here`);
-    if (on('locks')) for (const l of info.locks) mark('locks', l.position, '', 'Key: ' + M.item(l.key) + (l.needsPower ? ' (needs power)' : ''));
+    // Keycard-Raeume in der Farbe ihrer Karte, Standard an; ein Klick zeigt in der Suche, wo es die Karte gibt.
+    if (on('cards')) for (const r of rooms) { const n = add('card', r.p, prefs.names ? r.short : '', `${r.card} keycard: ${r.name}` + (r.name.includes(r.short) ? '' : ` (${r.short})`), 'button', r.color); n.onclick = () => choose(r.key); }
+    if (on('locks')) for (const l of info.locks) if (!on('cards') || !rooms.some(r => r.key === l.key)) mark('locks', l.position, '', 'Key: ' + M.item(l.key) + (l.needsPower ? ' (needs power)' : ''));
     if (on('switches')) for (const s of info.switches) mark('switches', s.position, 'Switch', 'Switch');
     if (on('guns')) for (const g of info.guns) mark('guns', g.position, 'MG/AGS', 'Stationary weapon: ' + M.item(g.stationaryWeapon));
     if (on('btr')) for (const x of btrStops) { const n = mark('btr', x, M.mapText(x.name), 'BTR stop: ' + M.mapText(x.name) + (info.btr.length ? '' : ' (approximate location)') + (btrLive ? '. Click if the BTR is standing here right now.' : ''), btrLive ? 'button' : 'span'); if (btrLive) n.onclick = () => { onBtr(x); drive(); }; }
@@ -148,7 +151,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     shade();
   };
   // Ziele auf anderen Etagen abblenden; bei bekannter Position hoeher oder tiefer anzeigen.
-  const shade = () => { for (const { n, f } of crew) n.querySelector('.fl').textContent = floors.length && (floorOf(floors, f.me)?.n || null) !== mem.floor ? ' · ' + floorName(floorOf(floors, f.me)) : ''; for (const x of nodes) { if (!x.cls.startsWith('pin') && !x.cls.startsWith('loot') && !x.cls.startsWith('find')) continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && !(x.g?.count > 1) && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
+  const shade = () => { for (const { n, f } of crew) n.querySelector('.fl').textContent = floors.length && (floorOf(floors, f.me)?.n || null) !== mem.floor ? ' · ' + floorName(floorOf(floors, f.me)) : ''; for (const x of nodes) { if (!x.cls.startsWith('pin') && !x.cls.startsWith('loot') && !x.cls.startsWith('find') && x.cls !== 'card') continue; const f = floorOf(floors, x.p); x.n.classList.toggle('off', !x.g?.areas.length && !(x.g?.count > 1) && floors.length > 0 && (f?.n || null) !== mem.floor); const h = me ? x.p.y - me.y : 0; x.n.dataset.h = h >= 3 ? '▲' : h <= -3 ? '▼' : ''; } };
 
   const turn = p => { const [ax, ay] = project(key, p.x, p.z), [bx, by] = project(key, p.x + p.fx, p.z + p.fz); return `rotate(${Math.atan2(bx - ax, ay - by) * 180 / Math.PI}deg)`; };
   const crew = friends.map(f => {
@@ -316,7 +319,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     if (!open) return;
     const d = document.createElement('div'); d.className = 'mapmenu';
     const box = (label, val, fn, c) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.checked = val; i.onchange = () => { fn(i.checked); build(); draw(true); }; l.append(i); if (c) { const s = document.createElement('i'); s.style.background = c; l.append(s); } l.append(label); d.append(l); };
-    for (const [k, [n, c]] of Object.entries(LAYERS)) if (k !== 'btr' || btr || btrStops.length) box(n, on(k), x => { prefs.layers = { ...prefs.layers, [k]: x }; onPref('layers', prefs.layers); }, c);
+    for (const [k, [n, c]] of Object.entries(LAYERS)) if (k === 'cards' ? rooms.length : k !== 'btr' || btr || btrStops.length) box(n, on(k), x => { prefs.layers = { ...prefs.layers, [k]: x }; onPref('layers', prefs.layers); }, c);
     for (const [k, n, c] of [['rest', 'Optional route', '#69b4d8'], ['story', 'Active story steps', '#c9a6e8'], ['start', 'Startable story chapters', '#c9a6e8']]) box(`${n} (${groups.filter(g => g.kind === k).length})`, prefs[k], x => { prefs[k] = x; if (!x && pop && (k === 'rest') === !!pop.q) openPop(null); onPref(k, x); }, c);
     lootMenu(d); docMenu(d);
     box('Show names', prefs.names, x => { prefs.names = x; onPref('names', x); });
