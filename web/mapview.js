@@ -187,7 +187,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
   const draw = force => {
     layer.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k / S})`; pts.style.transform = `translate(${v.x}px,${v.y}px)`;
     if (force || lastK !== v.k) {
-      const nums = nodes.filter(n => n.cls.startsWith('pin num')); spread(nums.map(n => [n.x * v.k, n.y * v.k]), 23).forEach((s, i) => { nums[i].s = s; });
+      const nums = nodes.filter(n => n.cls.startsWith('pin num')); spread(nums.map(n => [n.x * v.k, n.y * v.k]), nums.some(n => n.n.classList.contains('ring')) ? 28 : 23).forEach((s, i) => { nums[i].s = s; });
       for (const { n, x, y, s } of nodes) { n.style.left = (s ? s[0] : x * v.k) + 'px'; n.style.top = (s ? s[1] : y * v.k) + 'px'; } lastK = v.k;
     }
     // Verschobene Nummern zeigen mit einer Linie auf ihren echten Ort.

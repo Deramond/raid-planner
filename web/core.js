@@ -13,11 +13,11 @@ export const PREFS = {
   gateTraders: true, hStations: true, hSkills: true, hTraders: true,
   autoMap: 'start', search: 'ctrl+k', undo: 'ctrl+z', gym: true, gymHours: '24',
 };
-export const MAPPREFS = { layers: { pmc: true, shared: true }, loot: [], docs: [], names: true, color: 'plan', palette: 'okabe', zoomSpeed: 1, panSpeed: 1, zone: 0.24, tips: 'normal', cursor: false, meSize: 40, meStyle: 'arrow', story: true, start: false, side: true, rest: true, figs: false, figsOff: [], figMax: 0, hide: [], colors: {}, team: false, mateItems: false, tall: 0 };
+export const MAPPREFS = { layers: { pmc: true, shared: true }, loot: [], docs: [], names: true, color: 'plan', palette: 'okabe', zoomSpeed: 1, panSpeed: 1, zone: 0.24, tips: 'normal', cursor: false, meSize: 40, meStyle: 'arrow', story: true, start: false, side: true, rest: true, figs: false, figsOff: [], figMax: 0, hide: [], colors: {}, team: false, mateItems: false, tall: 0, ownRing: true, ownColor: '#ff2d2d' };
 
 /** Alles, was gespeichert wird. Felder mit {} sind je Spielmodus getrennt. */
 export const S = {
-  rev: 0, ui: 'en', goal: 'unlock', lang: 'en', faction: '', edition: 1, name: '', hidden: [], available: true, mode: null, setup: false,
+  rev: 0, ui: 'en', goal: 'unlock', lang: 'en', faction: '', edition: 1, name: '', hidden: [], available: true, merge: false, mode: null, setup: false,
   level: {}, traders: {}, rep: {}, skills: {}, manual: {}, prog: {}, hide: {}, parts: {}, story: {}, skip: {},
   pins: {}, hiddenQ: {}, ach: {}, since: {}, run: {}, prestige: {}, prestigeAt: {}, archive: {}, journal: {},
   next: {}, without: {}, gym: {}, prefs: {}, map: {}, view: {}, presets: [], team: [], room: {}, perks: [], logPause: 0, logSkip: [], logAccount: '', clock: {}, past: {}, // past: Logs aus einer Sicherungsdatei, siehe P.mergeLogs
@@ -201,7 +201,7 @@ export function compute() {
   const done = Object.values(base).filter(b => b.s === 'done').length, focus = S.room.focus, weights = crew.length ? L.teamWeights(focus, [{ id: S.room.id, done }, ...crew]) : {}, heavy = crew.map(m => ({ ...m, w: weights[m.id] }));
   // Prestige: die Pflichtschritte der Story gehoeren zur Route. told: im Vorausplanen schon erledigte Schritte.
   const tale = (told, ahead) => { const m = { ...per('story') }; for (const t of told) m[t.c.id] = { ...m[t.c.id], [t.s ? t.s.key : '_start']: 1 }; return P.storyPlan(story.list, aim.story, m, per('skip'), ahead); }, onAim = S.goal === 'prestige' && aim && story.list, storyNow = onAim ? tale([]) : { maps: {}, now: [] };
-  const ctx = { model: M, st, prog, values, aim, story: storyNow.maps, storyAt: onAim ? told => tale(told, true).maps : null, mates: heavy, without: new Set(Object.keys(per('without'))), omit: new Set([...hiddenQ, ...blocked]), exit: Object.fromEntries(Object.entries(next.exit).map(([k, x]) => [k, x[0]])), weight: weights[S.room.id] ?? 1, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
+  const ctx = { model: M, st, prog, values, aim, merge: S.merge, story: storyNow.maps, storyAt: onAim ? told => tale(told, true).maps : null, mates: heavy, without: new Set(Object.keys(per('without'))), omit: new Set([...hiddenQ, ...blocked]), exit: Object.fromEntries(Object.entries(next.exit).map(([k, x]) => [k, x[0]])), weight: weights[S.room.id] ?? 1, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
   // Nur Screenshots aus dem laufenden Raid zaehlen, sonst laege der Punkt auf der falschen Karte.
   const trail = live ? shots.shots.filter(s => s.t >= live.load).map(L.parseShot) : [], me = trail[trail.length - 1] || null;
   const keys = Object.keys(MAPS).filter(k => M.info[k] && !S.hidden.includes(k));

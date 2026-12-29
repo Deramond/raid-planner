@@ -46,7 +46,8 @@ Ein Push auf `main` startet `.github/workflows/pages.yml`, nach etwa einer Minut
 ## Entscheidungen des Nutzers
 - Nur ein Design, keine weiteren Themes.
 - Dailies und Weeklies werden nicht angezeigt.
-- Alle Quests einer Karte zeigen: Hauptroute orange, der Rest auf der optionalen Route blau.
+- Alle Quests einer Karte zeigen: Hauptroute orange, der Rest auf der optionalen Route blau. Ein Haken nimmt alles auf die Hauptroute.
+- Eigene Quests haben auf der Karte einen dicken Ring, standardmäßig an und rot, Farbe einstellbar.
 - Exfils und Transits stehen immer am Ende der Route.
 - Kill-Ziele mit Gebiet bekommen Pistole und Fläche, keinen Wegpunkt.
 - Benötigte Items sind einzeln abwählbar, die Route passt sich an. Items optionaler Ziele stehen in einer eigenen Liste.

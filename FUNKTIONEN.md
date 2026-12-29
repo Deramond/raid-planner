@@ -14,7 +14,8 @@ Stand: 25.12.2026. Grundlage waren die Seiten, Menüs und Einstellungen von Tark
 | Story | 10 Kapitel mit Zielen, Bedingungen und Enden; ✦ führt zum Ort auf der Karte | Story |
 | Story-Marker | Violette ✦ nur für Schritte, die gerade dran sind; Umriss-✦ für Startorte noch nicht begonnener Kapitel (Filter „Startable story chapters“); Vorschau mit Hinweis | Next raid |
 | Story-Filter | Active: laufende Kapitel mit aktuellem Schritt; Can start: Kapitel, die sich beginnen lassen, mit Ort; All: alles | Story |
-| Route und optionale Route | Orange: bester Raid pro Minute. Blau gepunktet: führt ab dem Ende der Route durch alle übrigen Quests der Karte; unter Filter abschaltbar | Next raid |
+| Route und optionale Route | Orange: bester Raid pro Minute. Blau gepunktet: führt ab dem Ende der Route durch alle übrigen Quests der Karte; unter Filter abschaltbar. Haken „Include optional quests in the route“ im Quest-Menü (Standard aus): alle Quests der Karte auf der orangen Route, die Kartenwertung bleibt (`merge` in `web/logic.js`) |
+| Eigene Quests hervorheben | Dicker Ring um die Markierungen eigener Quests, Standard an und rot; Schalter und Farbe in den Einstellungen unter „Maps“. Quests, die nur Mitspieler haben, behalten den Ring in deren Farbe | Next raid | Next raid |
 | Required items | Schlüssel, Ausrüstung und Mitbringsel für den Raid als Liste unter der Karte | Next raid |
 | Kill-Gebiete | Abschuss-Ziele mit Gebiet: Pistole und Fläche statt Nummer, kein Wegpunkt | Next raid |
 | Team | Position immer, Quests wahlweise; Mitspieler mit Blickrichtung und Spur auf der Karte, gemeinsame Kartenwertung, Route und nächste Raids, wahlweise alle gleich, Rückstand aufholen oder ein Spieler zuerst; Tool als Zip für Mitspieler | Team |

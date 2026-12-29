@@ -505,6 +505,7 @@ export function planRaid(ctx, key) {
 }
 const TALE = { type: 'visit' }, TALEGAIN = 5, TALEMIN = 2; // Story-Schritt: Wert etwa wie eine Pflichtquest, Minuten vor Ort
 /** ctx.story: { Karte: Pflichtschritte der Story }, siehe storyPlan; sie sind immer auf der Route. Raid mit festem Ausgang: waehlt Quests, solange sie pro Minute mehr bringen, als sie kosten.
+ *  ctx.merge: auch alles, was sonst auf der optionalen Route stuende, kommt auf die Route; die Wertung der Karte bleibt die des besten Raids.
  *  ctx.mates: Mitspieler { id, q: { questId: [Wert, angenommen] }, prog, w }. Gemeinsame Ziele kosten nur einmal Weg. ctx.weight und w: Gewicht des Spielers. */
 function planWith(ctx, key, exit) {
   const { model, st, prog, values, mode } = ctx, own = ctx.weight ?? 1;
@@ -564,13 +565,15 @@ function planWith(ctx, key, exit) {
     if (!best || best.rate < now * 0.97) break; // kleiner Umweg ist ok, wenn dafuer mehr fertig wird
     set.push(best.c); pool = pool.filter(c => c !== best.c); gain += best.c.gain; cur = best.n;
   }
+  const busy = set.length || tale.length, time = Math.min(info.minutes, cur.minutes);
+  if (ctx.merge && (pool.length || later.length)) { set = [...set, ...pool, ...later]; pool = []; cur = cost(set); }
   if (ctx.me) cur.r = route([...taleStops, ...set.flatMap(c => c.stops)], ctx.me);
   // Nichts Noetiges hier: Dann ordnen die uebrigen Quests die Karten, weit hinter allen mit Pflichtzielen.
-  const extra = set.length || tale.length ? 0 : later.map(c => c.gain).sort((a, b) => b - a).slice(0, 5).reduce((a, b) => a + b, 0);
+  const extra = busy ? 0 : later.map(c => c.gain).sort((a, b) => b - a).slice(0, 5).reduce((a, b) => a + b, 0);
   const minutes = Math.min(info.minutes, cur.minutes);
   return {
-    key, picks: set, rest: [...pool, ...later], story: tale, passive, away, lack, route: cur.r, minutes, gain,
-    score: set.length || tale.length ? 60 * (gain + passiveGain + mateGain) / (overhead + minutes) : extra ? 60 * extra / (overhead + budget) : 0,
+    key, picks: set, rest: ctx.merge ? [] : [...pool, ...later], story: tale, passive, away, lack, route: cur.r, minutes, gain,
+    score: busy ? 60 * (gain + passiveGain + mateGain) / (overhead + time) : extra ? 60 * extra / (overhead + budget) : 0,
     finishes: set.filter(c => c.finishes), objectives: set.reduce((s, c) => s + c.parts.length, 0),
   };
 }
