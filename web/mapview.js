@@ -65,17 +65,28 @@ const memory = {}; // Zoom, Ebene, Suche je Karte merken
 const KEYSIGN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 4a4 4 0 1 0 3.800 5.200H11V11h1.800V9.200H15V6.800H8.800A4 4 0 0 0 5 4zm0 2.600a1.400 1.400 0 1 1 0 2.800 1.400 1.400 0 0 1 0-2.800z"/></svg>';
 let sizes = null;
 
-/** Schiebt Punkte auseinander, bis alle mindestens d Pixel Abstand haben. */
-export function spread(ps, d) {
+/** Schiebt Punkte auseinander, bis alle mindestens d Pixel Abstand haben. wide: halbe Mehrbreite je Punkt, fuer laengliche Blasen. */
+export function spread(ps, d, wide = []) {
   const out = ps.map(([x, y], i) => [x + Math.cos(i * 2.4) * 0.01, y + Math.sin(i * 2.4) * 0.01]);
   for (let n = 0, hit = true; hit && n < 400; n++) {
     hit = false;
     for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
-      const a = out[i], b = out[j], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l >= d - 0.05) continue;
+      const a = out[i], b = out[j], gx = b[0] - a[0], dx = Math.sign(gx) * Math.max(0, Math.abs(gx) - (wide[i] || 0) - (wide[j] || 0)), dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l >= d - 0.05) continue;
       const s = (d - l) / 2 / (l || 1); a[0] -= dx * s; a[1] -= dy * s; b[0] += dx * s; b[1] += dy * s; hit = true;
     }
   }
   return out;
+}
+
+/** Fasst Punkte zusammen, die naeher als d Pixel beieinander liegen, die naechsten zuerst. Liefert Listen von Indizes, hoechstens max je Liste. */
+export function bundle(ps, d, max = 6) {
+  const out = ps.map(([x, y], i) => ({ x, y, l: [i] }));
+  for (;;) {
+    let best = d - 0.05, pair = null;
+    for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) { const a = out[i], b = out[j], l = Math.hypot(a.x - b.x, a.y - b.y); if (l < best && a.l.length + b.l.length <= max) { best = l; pair = [i, j]; } }
+    if (!pair) return out.map(c => c.l.sort((a, b) => a - b));
+    const [a, b] = pair.map(i => out[i]), n = a.l.length, m = b.l.length; out.splice(pair[1], 1); out[pair[0]] = { x: (a.x * n + b.x * m) / (n + m), y: (a.y * n + b.y * m) / (n + m), l: [...a.l, ...b.l] };
+  }
 }
 
 let btrTimer = 0;
@@ -145,7 +156,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     for (const n of notes) add('pin story', n.p, '✦', n.title, 'button');
     for (const o of others) add('pin other', o.p, '', o.title, 'button', o.color);
     // Weitere moegliche Orte desselben Ziels tragen dieselbe Nummer, nur blasser.
-    for (const g of seen()) for (const [i, p] of [...g.alts, g.p].entries()) { const main = i === g.alts.length, n = add(`pin num ${g.kind}${main ? '' : ' alt'}`, p, g.n, g.title, 'button', g.color); nodes[nodes.length - 1].g = main ? g : null; if (g.kind === 'kill') n.innerHTML = GUN; if (g.count > 1) n.dataset.count = '×' + g.count; if (g.ring) { n.style.setProperty('--ring', g.ring); n.classList.add('ring'); } n.onclick = () => openPop({ id: g.id, q: g.q?.id, n: g.n, p }); }
+    for (const g of seen()) for (const [i, p] of [...g.alts, g.p].entries()) { const main = i === g.alts.length, n = add(`pin num ${g.kind}${main ? '' : ' alt'}`, p, g.n, g.title, 'button', g.color); nodes[nodes.length - 1].g = main ? g : null; if (typeof g.n === 'number' && g.kind !== 'fig') nodes[nodes.length - 1].no = g.n; if (g.kind === 'kill') n.innerHTML = GUN; if (g.count > 1) n.dataset.count = '×' + g.count; if (g.ring) { n.style.setProperty('--ring', g.ring); n.classList.add('ring'); } n.onclick = () => openPop({ id: g.id, q: g.q?.id, n: g.n, p }); }
     // Suchtreffer: Tueren als Faehnchen ueber dem Ort, damit Nummern darunter lesbar bleiben, alles andere als Punkt.
     if (hit) hit.spots.forEach((s, i) => { const door = s.t === 'door' || s.t === 'trunk', n = add(`find ${s.t}${hit.spots.length > 80 ? ' tiny' : ''}`, s.p, '', [hit.n + ({ door: ': door', trunk: ': trunk', spawn: ': can spawn here' }[s.t] || ''), floorAt(key, s.p), s.note].filter(Boolean).join(' · '), 'button'); if (door) n.innerHTML = KEYSIGN; n.dataset.i = i; n.classList.toggle('sel', mem.spot === i); n.onclick = () => goSpot(i); });
     shade();
@@ -187,14 +198,29 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
     });
   };
   clearInterval(btrTimer); if (btrLive) btrTimer = setInterval(() => { if (el.isConnected) drive(); else clearInterval(btrTimer); }, 250);
+  /** Nummern, die sich beim aktuellen Zoom ueberdecken, stehen zusammen in einer laenglichen Blase (2/3/4), alle anderen einzeln. Liefert je Blase und Einzelnummer den echten (x, y) und den gezeichneten Ort s in Pixeln. */
+  let spots = [];
+  const arrange = () => {
+    for (const b of pts.querySelectorAll('.bundle')) b.replaceWith(...b.children);
+    const nums = nodes.filter(n => n.cls.startsWith('pin num')), d = nums.some(n => n.n.classList.contains('ring')) ? 28 : 23, able = nums.filter(n => n.no); for (const n of nums) n.n.hidden = false;
+    const list = nums.filter(n => !n.no).map(n => ({ x: n.x * v.k, y: n.y * v.k, l: [n] }));
+    for (const l of bundle(able.map(n => [n.x * v.k, n.y * v.k]), d)) {
+      const all = l.map(i => able[i]), mean = k => all.reduce((s, n) => s + n[k], 0) / all.length * v.k, c = { x: mean('x'), y: mean('y'), l: all }; list.push(c); if (all.length < 2) continue;
+      // Jede Nummer nur einmal; der Hauptort geht vor weiteren moeglichen Orten.
+      const show = all.filter(n => !all.some(o => o !== n && o.no === n.no && (o.g && !n.g || !!o.g === !!n.g && all.indexOf(o) < all.indexOf(n)))).sort((a, b) => a.no - b.no); for (const n of all) n.n.hidden = !show.includes(n);
+      if (show.length > 1) { c.box = document.createElement('span'); c.box.className = 'bundle'; pts.append(c.box); for (const { n } of show) { n.style.left = n.style.top = 'auto'; c.box.append(n); } }
+    }
+    for (const c of list) c.w = c.box ? Math.max(0, c.box.offsetWidth - d + 2) / 2 : 0;
+    spread(list.map(c => [c.x, c.y]), d, list.map(c => c.w)).forEach((s, i) => { const c = list[i]; c.s = s; for (const n of c.l) { n.s = s; n.w = c.w; } for (const e of c.box ? [c.box] : c.l.map(n => n.n)) { e.style.left = s[0] + 'px'; e.style.top = s[1] + 'px'; } });
+    return list;
+  };
   const draw = force => {
     layer.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k / S})`; pts.style.transform = `translate(${v.x}px,${v.y}px)`;
     if (force || lastK !== v.k) {
-      const nums = nodes.filter(n => n.cls.startsWith('pin num')); spread(nums.map(n => [n.x * v.k, n.y * v.k]), nums.some(n => n.n.classList.contains('ring')) ? 28 : 23).forEach((s, i) => { nums[i].s = s; });
-      for (const { n, x, y, s } of nodes) { n.style.left = (s ? s[0] : x * v.k) + 'px'; n.style.top = (s ? s[1] : y * v.k) + 'px'; } lastK = v.k;
+      for (const n of nodes) { n.s = null; n.w = 0; n.n.style.left = n.x * v.k + 'px'; n.n.style.top = n.y * v.k + 'px'; } lastK = v.k; spots = arrange();
     }
     // Verschobene Nummern zeigen mit einer Linie auf ihren echten Ort.
-    leads.innerHTML = nodes.filter(n => n.s && Math.hypot(n.s[0] - n.x * v.k, n.s[1] - n.y * v.k) > 5).map(n => { const x = v.x + n.x * v.k, y = v.y + n.y * v.k; return `<path d="M${x} ${y}L${v.x + n.s[0]} ${v.y + n.s[1]}"/><circle cx="${x}" cy="${y}" r="2.5"/>`; }).join('');
+    leads.innerHTML = spots.filter(n => Math.hypot(n.s[0] - n.x, n.s[1] - n.y) > 5).map(n => { const x = v.x + n.x, y = v.y + n.y; return `<path d="M${x} ${y}L${v.x + n.s[0]} ${v.y + n.s[1]}"/><circle cx="${x}" cy="${y}" r="2.5"/>`; }).join('');
     drive(); if (you) { const [x, y] = at(me); you.style.left = x + 'px'; you.style.top = y + 'px'; }
     for (const { n, f } of crew) { const [x, y] = at(f.me); n.style.left = x + 'px'; n.style.top = y + 'px'; }
     $('.ftrails').innerHTML = crew.map(({ f }) => `<polyline fill="none" stroke="${f.color}" stroke-width="2" stroke-opacity=".6" points="${f.trail.map(p => at(p).join()).join(' ')}"/>`).join('');
@@ -213,8 +239,8 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
   };
   /* Vorschau zu einer Nummer */
   const placePop = () => {
-    if (!pop) return; const n = nodes.find(x => x.g?.id === pop.id && x.p === pop.p), [px, py] = n?.s ? [v.x + n.s[0], v.y + n.s[1]] : at(pop.p), w = popEl.offsetWidth, h = popEl.offsetHeight;
-    const left = px + 20 + w < el.clientWidth - 8 ? px + 20 : px - 20 - w;
+    if (!pop) return; const n = nodes.find(x => x.g?.id === pop.id && x.p === pop.p), [px, py] = n?.s ? [v.x + n.s[0], v.y + n.s[1]] : at(pop.p), w = popEl.offsetWidth, h = popEl.offsetHeight, gap = 20 + (n?.w || 0);
+    const left = px + gap + w < el.clientWidth - 8 ? px + gap : px - gap - w;
     popEl.style.left = Math.max(8, Math.min(el.clientWidth - w - 8, left)) + 'px'; popEl.style.top = Math.max(8, Math.min(el.clientHeight - h - 8, py - 30)) + 'px';
   };
   const showPop = () => { popEl.hidden = !pop; if (pop) { popEl.innerHTML = popHtml(pop); popEl.querySelector('[data-close]').onclick = () => openPop(null); placePop(); } };

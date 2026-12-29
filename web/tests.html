@@ -3,7 +3,7 @@
 <script type="module">
 import * as L from './logic.js';
 import * as F from './progress.js';
-import { unproject, spread, LOOT, floorAt } from './mapview.js';
+import { unproject, spread, bundle, LOOT, floorAt } from './mapview.js';
 import { MAPS, project, presetToMap } from './maps.js';
 import { convert, wikiTitle } from './wiki.js';
 import * as R from './relay.js';
@@ -281,6 +281,8 @@ for (const mode of ['regular', 'pve']) {
   { const l = cardRooms(M.info['the-lab']), un = M.info['the-lab'].locks.filter(x => CARDS[x.key] && !CARDS[x.key][2].some(r => Math.hypot(r[2] - x.position.x, r[3] - x.position.z) < 15)).length;
     ok(`${mode}: Keycard-Räume in The Lab`, l.length === 9 && !un && Object.keys(CARDS).every(k => M.names[k + ' Name'] && l.some(r => r.key === k)) && l.filter(r => r.card === 'Black').map(r => r.short + floorAt('the-lab', r.p)).sort().join() === 'G12Main floor,R222nd floor' && !cardRooms(M.info.customs).length, un + ' ' + l.map(r => r.card + ' ' + r.short + ' ' + floorAt('the-lab', r.p)).join()); }
   const sp = spread([[0, 0], [0, 0], [1, 1], [5, 0], [100, 100], [101, 100], [3, 3], [2, 2]], 23); ok(`${mode}: Kartennummern überdecken sich nicht`, sp.every((a, i) => sp.every((b, j) => i === j || Math.hypot(a[0] - b[0], a[1] - b[1]) > 22)));
+  { const l = bundle([[0, 0], [100, 0], [3, 0], [0, 4], [130, 0]], 23), zoomed = bundle([[0, 0], [1000, 0], [30, 0], [0, 40], [1300, 0]], 23); ok(`${mode}: Nummern am selben Ort werden gebündelt, beim Hineinzoomen getrennt`, JSON.stringify(l) === '[[0,2,3],[1],[4]]' && zoomed.length === 5 && bundle(Array(8).fill([0, 0]), 23).every(x => x.length <= 6), JSON.stringify(l)); }
+  { const w = [20, 20, 0], s = spread([[0, 0], [10, 0], [30, 5]], 23, w); ok(`${mode}: Blasen überdecken sich nicht`, s.every((a, i) => s.every((b, j) => i === j || Math.hypot(Math.max(0, Math.abs(a[0] - b[0]) - w[i] - w[j]), a[1] - b[1]) > 22)), JSON.stringify(s)); }
   { const bad = [], keys = new Set(Object.values(M.info).flatMap(i => i.locks.map(l => l.key))); let n = 0, pics = 0;
     for (const k in FIGSPOTS) for (const s of FIGSPOTS[k]) {
       n++; if (!M.info[k] || !s.hint || !Object.keys(s.figs).length || Object.keys(s.figs).some(f => !FIGS[f]) || (s.key && !keys.has(s.key))) bad.push(k + ': ' + s.hint); pics += Object.values(s.figs).flat().length; if (!s.p) continue;
