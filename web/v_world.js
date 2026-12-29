@@ -2,6 +2,7 @@
 import { D, S, story, loadStory, per, edit, pref } from './core.js';
 import * as P from './progress.js';
 import { MAPS } from './maps.js';
+import { viewCase } from './v_profile.js';
 import { esc, num, many, dur, bar, icon, ext, traderName, avatar, opt, seg, prefBox, toast, wikiBlock, rewards } from './ui.js';
 
 /* ---------- Story ---------- */
@@ -10,7 +11,7 @@ export function viewStory() {
   if (!story.list) return story.error ? `<p class="empty">${esc(story.error)} <button data-a="storyretry">Try again</button></p>` : '<p class="loading">Loading chapters from the wiki …</p>';
   const all = story.list.map(c => [c, P.chapterState(c, marksOf(c), skipOf(c)), P.chapterPhase(c, story.list, per('story'), per('skip'))]), n = all.filter(x => x[1].complete).length, end = per('story')._ending || '';
   const f = S.view.story?.f || 'active', of = k => all.filter(x => x[2] === k), list = f === 'all' ? all : of(f);
-  return `<div class="hero"><div><h1>Story</h1><p class="dim">${n} of ${all.length} chapters completed</p></div><label>Your ending <select data-a="ending">${opt('', 'Undecided', end)}${story.endings.map(e => opt(e, e, end)).join('')}</select></label></div>
+  return `${viewCase()}<div class="hero"><div><h1>Story</h1><p class="dim">${n} of ${all.length} chapters completed</p></div><label>Your ending <select data-a="ending">${opt('', 'Undecided', end)}${story.endings.map(e => opt(e, e, end)).join('')}</select></label></div>
   <p class="small dim" style="margin-bottom:12px">Tarkov does not log story progress, so you tick it off here. The objectives come from the wiki, a ✦ leads to the location on the map.${story.error ? ' ' + esc(story.error) : ''}</p>
   <div class="filters">${seg('stf', f, [['active', `Active (${of('active').length})`], ['start', `Can start (${of('start').length})`], ['all', `All (${all.length})`]])}</div>
   ${list.map(([c, s, ph]) => (f === 'active' ? running(c, s) : f === 'start' ? startable(c) : chapter(c, s, ph))).join('') || `<p class="empty">${f === 'active' ? 'No chapter in progress. Look under “Can start”.' : 'No chapter to start right now.'}</p>`}`;

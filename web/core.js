@@ -194,6 +194,7 @@ export function compute() {
   for (const id in values) if (hiddenQ.has(id) || blocked.has(id) || next.skip[id] || (!S.available && st[id].s === 'available' && !(S.goal === 'prestige' && M.quests[id].prestige != null))) delete values[id]; // die Annahme der Prestige-Quest ist in PvE nicht aus den Logs erkennbar
   // Grosser Hinweis im Modus "Prestige". Hier zaehlt auch die Karte des laufenden Raids: Danach fehlt sie wieder.
   const stops = S.goal === 'prestige' && aim ? { quests: L.prestigeStops(M, st, prog, aim, S.hidden), story: P.storyStops(story.list, aim.story, per('story'), per('skip'), S.hidden) } : { quests: [], story: [] };
+  const caseAsk = !!(S.goal === 'prestige' && aim) && P.caseChoice(story.list, aim.story, per('story'), per('skip'));
   const loads = raids.map(r => (r.start - r.load) / 60000).filter(x => x > 0 && x < 10).sort((a, b) => a - b);
   // Im Team rechnen alle mit denselben Werten, damit jeder dieselbe Reihenfolge der Karten sieht.
   const crew = S.room.code && S.room.plan !== false && S.room.quests ? squad.list.filter(m => m.on && m.q && m.mode === md) : [];
@@ -207,7 +208,7 @@ export function compute() {
   const hideout = P.hideoutState(M.hideout, per('hide'), per('parts'), prof, { stations: pref('hStations'), skills: pref('hSkills'), traders: pref('hTraders') });
   const shot = [...shots.shots].reverse().find(s => raids.some(r => s.t >= r.load && (!r.end || s.t <= r.end) && !/factory|lab/.test(r.key || 'lab')));
   if (shot) { const o = P.clockOffset(shot.t, shot.v[7]); if (o !== null) (S.clock ??= {})[md] = o; }
-  Object.assign(D, { storyNow: storyNow.now, crew, done, weights, clock: S.clock[md] ?? 3 * 36e5, base, inf, prof, run, runs, ev, st, values, raids, ctx, keys, unknown, live, me, trail, hiddenQ, blocked, stops, prestige, prestigeTimes: pt, calc, autoRep: auto, questSkills, hideout, prog, parts: per('parts'), kappa: M.kappaSet, lk: M.lkSet, rank: L.rankMaps(ctx, keys), series: null, needsAll: null });
+  Object.assign(D, { storyNow: storyNow.now, crew, done, weights, clock: S.clock[md] ?? 3 * 36e5, base, inf, prof, run, runs, ev, st, values, raids, ctx, keys, unknown, live, me, trail, hiddenQ, blocked, stops, caseAsk, prestige, prestigeTimes: pt, calc, autoRep: auto, questSkills, hideout, prog, parts: per('parts'), kappa: M.kappaSet, lk: M.lkSet, rank: L.rankMaps(ctx, keys), series: null, needsAll: null });
   // Laufender Raid: eigener Plan ab der letzten Position; Rangliste und Vorschau gelten weiter dem naechsten Raid.
   D.livePlan = live && M.info[live.key] ? L.planRaid({ ...ctx, live: true, me, mates: heavy.filter(m => m.map === live.key && (!live.srv || !m.srv || hash(live.srv) === m.srv)) }, live.key) : null;
 }

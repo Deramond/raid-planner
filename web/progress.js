@@ -330,6 +330,13 @@ export function storyStops(list, need, marks = {}, skips = {}, ignored = []) {
   return out;
 }
 
+/** Steht die Entscheidung ueber den gepanzerten Koffer an? Ab dem Schritt, der ihn holt, bis Falling Skies fertig ist; nur wenn das naechste Prestige das Ticket verlangt. */
+export function caseChoice(list, need, marks = {}, skips = {}) {
+  const c = (list || []).find(x => x.id === 'falling-skies'), want = need.find(x => x.id === 'the-ticket'), from = c ? c.steps.findIndex(s => /armou?red case/i.test(s.text)) : -1;
+  if (!want || from < 0 || storyDone(list, want, marks, skips) || chapterPhase(c, list, marks, skips) !== 'active') return false;
+  return activeSteps(c, marks[c.id], skips[c.id]).steps.some(s => c.steps.indexOf(s) >= from);
+}
+
 /* ---------- Import ---------- */
 /** Spielerprofil von tarkov.dev: Level aus Erfahrung, Prestige, Fraktion, Fertigkeiten, Erfolge. */
 export function parsePlayer(j, levels) {

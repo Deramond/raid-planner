@@ -31,6 +31,13 @@ export function viewStops() {
     <ul>${quests.map(x => row(`<button class="link" data-a="goto" data-q="${x.q.id}">${esc(x.q.name)}</button>`, x)).join('')}${tales.map(x => row(`<button class="link" data-a="chapter" data-c="${x.c.id}">Story: ${esc(x.c.name)}</button>`, x)).join('')}</ul>
     <p class="acts">${maps.map(k => `<button data-a="unignore" data-m="${k}">Stop ignoring ${name(k)}</button>`).join('')}</p></section>`;
 }
+/** Grosser Hinweis vor der Entscheidung ueber den Koffer. Behalten spart den Umweg ueber den Leuchtturmwaerter; Prestige 6 verlangt danach noch ein Ende, und das wird dadurch teurer (Stand 12/2026, tarkovforge.com und timesaver.gg). */
+export function viewCase() {
+  if (!D.caseAsk) return ''; const v = D.ctx.aim.v, whole = D.ctx.aim.story.some(x => x.id === 'the-ticket' && !x.until);
+  return `<section class="stops tip" role="alert"><h2>${whole ? 'Armored case: keeping it is the shortest way' : 'Keep the armored case!'}</h2><p>Shortest way to the Ticket for prestige ${v}: <b>do not give the case to Prapor</b> at the end of Falling Skies. Open it yourself in the next chapter. You cannot undo this choice.</p>
+    <ul><li><b>Keep it:</b> get the experimental signal jammer from The Lab, talk to Mechanic, unlock the case at the Workbench (level 1) and unpack it.</li><li><b>Give it to Prapor:</b> all of that too, but first you need access to Lightkeeper, 3 TerraGroup Blue Folders, and a yellow flare plus 15 kills on Interchange in one raid.</li></ul>
+    <p>Keeping it lowers your reputation with Prapor.${whole ? ` <b>Prestige ${v} needs the whole chapter:</b> after keeping the case, the Survivor ending costs 500 instead of 300 million roubles, and Prapor adds tasks for Survivor and Fallen. Choose your ending first.` : ''}</p></section>`;
+}
 function prestige() {
   const v = D.prestige.v, next = D.M.prestige.find(p => p.prestigeLevel === v + 1), t = D.prestigeTimes, cs = next ? next.conditions.map(condition) : [], ok = cs.filter(c => c.ok).length;
   const cat = i => D.M.names[i + ' Name'] || D.M.names[i] || D.M.item(i);
