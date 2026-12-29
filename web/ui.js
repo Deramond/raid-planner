@@ -4,6 +4,7 @@ import { S, D, per, pref, left } from './core.js';
 import { MAPS } from './maps.js';
 import { loadWiki, wikiHtml } from './wiki.js';
 import { GUN } from './mapview.js';
+import { roomOf } from './rooms.js';
 
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -36,14 +37,16 @@ export const dot = m => `<i class="sw" style="background:${m.color}"></i>`;
 /* ---------- Ziele ---------- */
 /** Nummer vor einem Ziel: Zahl, negativ = optionale Route, 'gun' = Gebiet zum Kaempfen, 'map' = ganze Karte. */
 export const badge = no => (no === undefined ? '<span></span>' : no === 'map' ? '<span class="no none" title="Anywhere on this map">all</span>' : no === 'gun' ? `<span class="no kill" title="Fight in this area, marked with a pistol on the map">${GUN}</span>` : `<span class="no ${no ? (+no < 0 ? 'rest' : '') : 'none'}">${Math.abs(no) || '·'}</span>`);
+/** Raumnummer in Klammern hinter dem Text eines Ziels. */
+const room = o => { const r = roomOf(o, D.M.item); return r ? ` <span class="room">(${esc(r)})</span>` : ''; };
 /** Ziel eines Mitspielers: nur lesen. */
-export const mateRow = (o, no, prog = {}) => `<div class="obj">${badge(no)}<span class="t">${esc(o.text)}</span><span class="small dim">${o.count > 1 ? `${num(prog[o.id] || 0)}/${num(o.count)}` : ''}</span></div>`;
+export const mateRow = (o, no, prog = {}) => `<div class="obj">${badge(no)}<span class="t">${esc(o.text)}${room(o)}</span><span class="small dim">${o.count > 1 ? `${num(prog[o.id] || 0)}/${num(o.count)}` : ''}</span></div>`;
 export function objRow(o, no) {
   const n = D.prog[o.id] || 0, done = n >= o.count;
   const ctl = o.count > 1
     ? `<span class="cnt"><button data-a="cnt" data-o="${o.id}" data-d="-1" aria-label="One less">−</button><input class="n" inputmode="numeric" data-a="cntset" data-o="${o.id}" value="${Math.min(n, o.count)}" aria-label="Count">/${num(o.count)}<button data-a="cnt" data-o="${o.id}" data-d="1" aria-label="One more">+</button><button data-a="cnt" data-o="${o.id}" data-d="all" aria-label="Complete objective">✓</button></span>`
     : `<input type="checkbox" data-a="chk" data-o="${o.id}" ${done ? 'checked' : ''} aria-label="Objective done">`;
-  return `<div class="obj ${done ? 'done' : ''}" data-row="${o.id}">${badge(no)}<span class="t">${esc(o.text)}${o.fir ? ' <span class="tag warn">found in raid</span>' : ''}${o.optional ? ' <span class="dim">(optional)</span>' : ''}${o.night ? ' <span class="tag">Night</span>' : ''}</span>${ctl}</div>`;
+  return `<div class="obj ${done ? 'done' : ''}" data-row="${o.id}">${badge(no)}<span class="t">${esc(o.text)}${room(o)}${o.fir ? ' <span class="tag warn">found in raid</span>' : ''}${o.optional ? ' <span class="dim">(optional)</span>' : ''}${o.night ? ' <span class="tag">Night</span>' : ''}</span>${ctl}</div>`;
 }
 export function whyText(w) {
   if (w.k === 'quest') return `“${D.M.quests[w.id].name}” ${w.status.includes('complete') ? 'completed' : w.status.includes('active') ? 'accepted' : 'failed'}`;
