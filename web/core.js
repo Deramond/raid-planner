@@ -101,12 +101,18 @@ export function undo() {
 }
 
 /* ---------- Laden ---------- */
+/** Letzte gute lose Beute, hoechstens einmal am Tag geschrieben. Liegt in beiden Ausgaben im Browser. */
+const lootStore = m => {
+  const url = '/last-loot/' + m, open = () => caches.open('raidplanner-data');
+  return { get: async () => (await (await open()).match(url))?.json(), put: async make => { const box = await open(), old = await box.match(url); if (!old || Date.now() - old.headers.get('x-at') > 864e5) await box.put(url, new Response(JSON.stringify(make()), { headers: { 'x-at': String(Date.now()) } })); } };
+};
 export async function loadModel(m, force) {
   const id = m + S.lang; if (models[id] && !force) return models[id];
   const q = force ? '?force=1' : '', f = n => get(`/api/data/${m}/${n}${q}`), g = n => get(`/api/data/regular/${n}${q}`, true), tr = m === 'pvp-season' ? 'regular' : m;
-  const [tasks, tl, te, maps, ml, traders, trl, il, hd, hl, crafts, barters] = await Promise.all([f('tasks'), get(`/api/data/${m}/tasks_${S.lang}${q}`, true), get(`/api/data/${m}/tasks_en${q}`, true), f('maps'), g('maps_' + S.lang), f('traders'), g('traders_' + S.lang), g('items_' + S.lang), f('hideout'), g('hideout_' + S.lang), get(`/api/data/${m}/crafts${q}`, true), get(`/api/data/${tr}/barters${q}`, true)]);
+  const [tasks, tl, te, maps0, ml, traders, trl, il, hd, hl, crafts, barters] = await Promise.all([f('tasks'), get(`/api/data/${m}/tasks_${S.lang}${q}`, true), get(`/api/data/${m}/tasks_en${q}`, true), f('maps'), g('maps_' + S.lang), f('traders'), g('traders_' + S.lang), g('items_' + S.lang), f('hideout'), g('hideout_' + S.lang), get(`/api/data/${m}/crafts${q}`, true), get(`/api/data/${tr}/barters${q}`, true)]);
+  const maps = { data: await withLoot(maps0.data, force ? null : async () => (await get(`/api/data/${m}/maps?force=1`)).data, lootStore(m)) };
   const { raw, text: t3 } = withPrestige(tasks.data, m, maps.data), t1 = tl?.data || {}, t2 = te?.data || {}, text = (k, d) => t1[k] || t2[k] || t3[k] || d;
-  const M = L.buildModel(raw, text, maps.data); M.text = text;
+  const M = L.buildModel(raw, text, maps.data); M.text = text; M.noLoot = noLoot(maps.data.maps);
   M.mapText = n => ml?.data?.[n] || n; M.exitName = M.mapText;
   M.trader = {}; for (const t of Object.values(traders.data.traders || traders.data)) if (t && t.id) M.trader[t.id] = { id: t.id, key: t.normalizedName, name: trl?.data?.[t.id + ' Nickname'] || t.normalizedName, levels: (t.levels || []).length, tiers: t.levels || [], img: t.imageLink, reset: t.resetTime };
   M.names = il?.data || {}; M.item = i => M.names[i + ' Name'] || 'Unknown item ' + i.slice(-6); M.skill = s => M.names[s] || s;
@@ -141,6 +147,7 @@ export function loadItems(force) {
   }).catch(e => { delete itemJob[key]; throw e; });
 }
 
+import { noLoot, withLoot } from './lootgap.js';
 import { locate } from './storymap.js';
 export const story = { list: null, endings: [], error: '' };
 let storyJob = null;

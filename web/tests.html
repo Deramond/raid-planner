@@ -18,6 +18,7 @@ import { ROUTES, tourOf, readBtr, btrMarks, stopKey } from './btrlive.js';
 import { departures } from './logparse.js';
 import { indexOf, search, mapsOf } from './finder.js';
 import { DOCS, SEASON, docsOf } from './passdocs.js';
+import { noLoot, withLoot } from './lootgap.js';
 import { CARDS, cardRooms } from './keycards.js';
 import { ROOMS, roomOf } from './rooms.js';
 import * as C from './core.js';
@@ -29,6 +30,11 @@ const V = (id, m, x = 0) => ({ id, type: 'visit', maps: [m], zones: [{ map: m, p
 const req = (task, ...status) => ({ task, status: status.length ? status : ['complete'] });
 const mk = ts => L.buildModel({ tasks: Object.fromEntries(ts.map(t => [t.id, t])) }, (k, d) => d, { maps: [map('W', 'woods'), map('C', 'customs'), map('F', 'factory'), map('FN', 'night-factory')] });
 const P = { level: 10, traders: {}, faction: 'USEC' };
+{ const full = () => ({ maps: { a: { normalizedName: 'a', lootLoose: [{ position: { x: 1 }, items: ['i'] }] }, b: { normalizedName: 'b', lootLoose: [] } } }), none = () => ({ maps: { a: { normalizedName: 'a', lootLoose: [] }, b: { normalizedName: 'b' } } }), box = (v = null) => ({ v, get: async () => box1.v, put: async f => { box1.v = f(); } }); let box1 = box(), n = 0; const again = d => async () => { n++; return d(); };
+  await withLoot(full(), again(full), box1); ok('Beutelücke: guter Stand wird aufgehoben', n === 0 && box1.v.a.length === 1 && !box1.v.b, JSON.stringify(box1.v));
+  const old = await withLoot(none(), again(none), box1); ok('Beutelücke: letzter guter Stand gilt weiter', n === 1 && old.maps.a.lootLoose.length === 1 && box1.v.a.length === 1);
+  box1 = box(); const fresh = await withLoot(none(), again(full), box1); ok('Beutelücke: leerer Zwischenspeicher wird neu geladen', !noLoot(fresh.maps) && !!box1.v);
+  box1 = box(); ok('Beutelücke: ohne alten Stand bleibt sie leer', noLoot((await withLoot(none(), async () => { throw new Error('offline'); }, box1)).maps) && !box1.v); }
 { const [f1, f2] = DOCS.financial[3], u1 = DOCS.user[3][0], at = (x, v, ...items) => ({ p: { x, y: 0, z: 0 }, items, v }), one = docsOf({ loose: [at(0, 'factory', f1, u1, 'x'), at(0.1, 'night-factory', f1), at(50, 'night-factory', f1), at(90, 'factory', 'x')] }), two = docsOf({ loose: [at(0, 'woods', f1), at(9, 'woods', f2)] });
   ok('Dokumente: Varianten zählen einmal', one.season === 1 && one.spots.length === 3 && one.spots.filter(s => s.k === 'financial').map(s => s.note).join() === ',only at night', JSON.stringify(one));
   ok('Dokumente: neue Saison ersetzt die alte', two.season === 2 && two.spots.length === 1 && two.spots[0].p.x === 9 && docsOf({ loose: [] }).season === 0, JSON.stringify(two));

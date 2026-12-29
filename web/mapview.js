@@ -328,7 +328,7 @@ export function mountMap(el, key, { groups, others, info, M, prefs, onPref, pop 
   /** Battlepass-Dokumente dieser Karte. */
   const docMenu = d => {
     const { season, spots } = docsOf(info), n = {}; for (const s of spots) n[s.k] = (n[s.k] || 0) + 1;
-    mhead(d, season ? 'Battle Pass' : 'Battle Pass: no known spots on this map');
+    mhead(d, season ? 'Battle Pass' : M.noLoot ? 'Battle Pass: tarkov.dev has no spawn data right now, try again later' : 'Battle Pass: no known spots on this map');
     group(d, 'docs', 'all', ['Document spawns', 'D', '#f4efe0', Object.fromEntries(Object.entries(DOCS).map(([k, x]) => [k, x[0]]))], n);
     if (season && season < SEASON) { const p = document.createElement('p'); p.className = 'small dim mnote'; p.textContent = `Season ${season} spots. The game data has none for season ${SEASON} yet.`; d.append(p); }
   };
