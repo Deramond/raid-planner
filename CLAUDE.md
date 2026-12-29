@@ -51,6 +51,7 @@ Ein Push auf `main` startet `.github/workflows/pages.yml`, nach etwa einer Minut
 - Exfils und Transits stehen immer am Ende der Route.
 - Kill-Ziele mit Gebiet bekommen Pistole und Fläche, keinen Wegpunkt.
 - Benötigte Items sind einzeln abwählbar, die Route passt sich an. Items optionaler Ziele stehen in einer eigenen Liste.
+- Über der Karte steht keine Leiste mit dem nächsten Ziel („Next: …“).
 - Das Mausrad zoomt die Karte nicht, nur die Knöpfe + und −.
 - Story: nur aktive Schritte zeigen, startbare Kapitel per Filter. Ziele ohne klaren Ort bekommen keinen Marker.
 - Ziel „Prestige“: nur Quests und Story-Schritte, die das nächste Prestige zwingend verlangt.
