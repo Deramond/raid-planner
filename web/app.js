@@ -66,7 +66,7 @@ async function reload(force) {
 }
 /** Nach dem ersten Bild: Story und grosse Gegenstandsliste (fuer das Level aus Erfahrung). */
 async function background() {
-  const M = D.M, lv = D.prof.level; C.loadStory().then(() => { if (['raid', 'home', 'story'].includes(ui.tab) && !typing()) render(); }, () => {});
+  const M = D.M, lv = D.prof.level; C.loadStory().then(() => { if (['raid', 'home', 'story', 'settings'].includes(ui.tab) && !typing()) render(); }, () => {});
   try { await C.loadItems(); if (D.M === M) { C.compute(); if (D.prof.level !== lv && !typing()) render(); } } catch { /* erneuter Versuch beim Oeffnen der Seite */ }
 }
 async function poll() {

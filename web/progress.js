@@ -316,6 +316,20 @@ export function storyPlan(list, need, marks = {}, skips = {}, ahead = false) {
   return { maps, now };
 }
 
+/** Verlangte Kapitel, die ohne die ignorierten Karten nicht fertig werden: [{ c, maps }]. Zaehlt auch spaetere Pflichtschritte, aber keine Wege, die noch nicht gewaehlt sind. */
+export function storyStops(list, need, marks = {}, skips = {}, ignored = []) {
+  const no = new Set(ignored), out = []; if (!no.size) return out;
+  const shut = l => l.length > 0 && l.every(k => no.has(k));
+  for (const want of need) {
+    const c = (list || []).find(x => x.id === want.id); if (!c?.steps.length || storyDone(list, want, marks, skips)) continue;
+    const m = marks[c.id] || {}, skip = skips[c.id] || {}, end = want.until ? c.steps.findIndex(s => s.key === want.until) : -1, begin = (c.starts || []).map(p => p.map);
+    const must = c.steps.filter((s, i) => !s.opt && !m[s.key] && (end < 0 || i <= end) && (!s.group || branchState(c, m, skip, s.group) === 'yes'));
+    const maps = [...new Set([...(chapterPhase(c, list, marks, skips) !== 'active' && shut(begin) ? begin : []), ...must.filter(s => shut(s.maps)).flatMap(s => s.maps)])];
+    if (maps.length) out.push({ c, maps });
+  }
+  return out;
+}
+
 /* ---------- Import ---------- */
 /** Spielerprofil von tarkov.dev: Level aus Erfahrung, Prestige, Fraktion, Fertigkeiten, Erfolge. */
 export function parsePlayer(j, levels) {

@@ -291,8 +291,15 @@ function openDescendants(model, id, st) {
 /** Quests, die sich ohne die ignorierten Karten nicht abschliessen lassen. Ziele, die auch anderswo gehen, stoeren nicht. */
 export function blockedQuests(model, st, prog, ignored) {
   const no = new Set(ignored), s = new Set(); if (!no.size) return s;
-  for (const q of Object.values(model.quests)) if (!['done', 'failed', 'hidden'].includes(st[q.id].s) && q.objectives.some(o => o.raid && !o.optional && !o.anywhere && o.maps.length && left(o, prog) > 0 && o.maps.every(k => no.has(k)))) s.add(q.id);
+  for (const q of Object.values(model.quests)) if (stuck(q, st, prog, no).length) s.add(q.id);
   return s;
+}
+/** Offene Pflichtziele einer Quest, die nur auf ignorierten Karten gehen. */
+const stuck = (q, st, prog, no) => (['done', 'failed', 'hidden'].includes(st[q.id].s) ? [] : q.objectives.filter(o => o.raid && !o.optional && !o.anywhere && o.maps.length && left(o, prog) > 0 && o.maps.every(k => no.has(k))));
+/** Noetige Quests, an denen das naechste Prestige wegen ignorierter Karten scheitert: [{ q, maps }]. Angeheftete zaehlen mit, denn auch ihre Karte fehlt in der Rangliste. */
+export function prestigeStops(model, st, prog, aim, ignored) {
+  const no = new Set(ignored); if (!aim || !no.size) return [];
+  return [...aim.set].map(id => model.quests[id]).filter(Boolean).map(q => ({ q, maps: [...new Set(stuck(q, st, prog, no).flatMap(o => o.maps))] })).filter(x => x.maps.length);
 }
 
 /** Was das naechste Prestige verlangt: { v, set: noetige Quests samt Vorgaengern, story: noetige Kapitel, conditions, level, short: Level fehlt noch }. Am Ende der Leiter null. */

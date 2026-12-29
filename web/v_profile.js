@@ -22,6 +22,15 @@ export function condition(c) {
   if (c.type === 'haveItem') { const v = per('prog')['prestige:' + c.id] || 0; return { ok: v >= c.count, text: `${num(c.count)}× ${D.M.item(c.items[0])}${c.foundInRaid ? ' (found in raid)' : ''}`, item: c }; }
   return { ok: null, text: 'Check a further condition in game' };
 }
+/** Grosser Hinweis, wenn ignorierte Karten das naechste Prestige verhindern; nur beim Quest-Ziel "Prestige". */
+export function viewStops() {
+  const { quests, story: tales } = D.stops, all = [...quests, ...tales]; if (!all.length) return '';
+  const name = k => esc(MAPS[k]?.name || k), maps = [...new Set(all.flatMap(x => x.maps))];
+  const row = (link, x) => `<li>${link} <span class="dim">needs</span> ${x.maps.map(name).join(', ')}</li>`;
+  return `<section class="stops" role="alert"><h2>Ignored maps block prestige ${D.ctx.aim.v}</h2><p>You cannot reach prestige ${D.ctx.aim.v} while you ignore ${maps.length > 1 ? 'these maps' : 'this map'}: <b>${maps.map(name).join(', ')}</b></p>
+    <ul>${quests.map(x => row(`<button class="link" data-a="goto" data-q="${x.q.id}">${esc(x.q.name)}</button>`, x)).join('')}${tales.map(x => row(`<button class="link" data-a="chapter" data-c="${x.c.id}">Story: ${esc(x.c.name)}</button>`, x)).join('')}</ul>
+    <p class="acts">${maps.map(k => `<button data-a="unignore" data-m="${k}">Stop ignoring ${name(k)}</button>`).join('')}</p></section>`;
+}
 function prestige() {
   const v = D.prestige.v, next = D.M.prestige.find(p => p.prestigeLevel === v + 1), t = D.prestigeTimes, cs = next ? next.conditions.map(condition) : [], ok = cs.filter(c => c.ok).length;
   const cat = i => D.M.names[i + ' Name'] || D.M.names[i] || D.M.item(i);
