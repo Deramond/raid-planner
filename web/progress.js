@@ -330,11 +330,25 @@ export function storyStops(list, need, marks = {}, skips = {}, ignored = []) {
   return out;
 }
 
-/** Steht die Entscheidung ueber den gepanzerten Koffer an? Ab dem Schritt, der ihn holt, bis Falling Skies fertig ist; nur wenn das naechste Prestige das Ticket verlangt. */
+/** Wege in The Ticket, die davon abhaengen, ob Prapor den gepanzerten Koffer bekam. */
+const CASE = /armou?red case/i, given = c => c.groups.filter(g => CASE.test(g.text) && /\b(given|gave)\b/i.test(g.text)), kept = c => c.groups.filter(g => CASE.test(g.text) && /\bkept\b/i.test(g.text));
+/** Hinweis zum gepanzerten Koffer, nur wenn das naechste Prestige das Ticket verlangt: 'decide' ab dem Schritt, der ihn holt, bis Falling Skies fertig ist; 'ask', solange danach offen ist, wie die Entscheidung ausfiel. Sonst ''. */
 export function caseChoice(list, need, marks = {}, skips = {}) {
-  const c = (list || []).find(x => x.id === 'falling-skies'), want = need.find(x => x.id === 'the-ticket'), from = c ? c.steps.findIndex(s => /armou?red case/i.test(s.text)) : -1;
-  if (!want || from < 0 || storyDone(list, want, marks, skips) || chapterPhase(c, list, marks, skips) !== 'active') return false;
-  return activeSteps(c, marks[c.id], skips[c.id]).steps.some(s => c.steps.indexOf(s) >= from);
+  const at = id => (list || []).find(x => x.id === id), c = at('falling-skies'), t = at('the-ticket'), want = need.find(x => x.id === 'the-ticket');
+  if (!want || !c || !t || storyDone(list, want, marks, skips)) return '';
+  const ph = chapterPhase(c, list, marks, skips), from = c.steps.findIndex(s => CASE.test(s.text)), g = given(t)[0];
+  if (ph === 'done') return g && branchState(t, marks[t.id] || {}, skips[t.id] || {}, g.key) === 'open' ? 'ask' : '';
+  return ph === 'active' && from >= 0 && activeSteps(c, marks[c.id], skips[c.id]).steps.some(s => c.steps.indexOf(s) >= from) ? 'decide' : '';
+}
+/** Entscheidung eintragen: Falling Skies ist damit fertig, in The Ticket bleibt nur der passende Weg. Liefert { marks, skip } fuer die beiden Kapitel. */
+export function caseRoute(list, keep, marks = {}, skips = {}, now = Date.now()) {
+  const c = list.find(x => x.id === 'falling-skies'), t = list.find(x => x.id === 'the-ticket'), m = { ...marks[c.id] }, skip = { ...skips[t.id] };
+  if (chapterPhase(c, list, marks, skips) !== 'done') for (const s of c.steps) if (!s.opt && !s.group) m[s.key] ||= now;
+  // Der abgelehnte Weg faellt weg. Gewaehlt wird nur der erste: Spaetere Wege haengen noch an Mr. Kermans Angebot.
+  for (const g of given(t)) if (keep) skip[g.key] = 1; else delete skip[g.key];
+  for (const g of kept(t)) if (keep) delete skip[g.key]; else skip[g.key] = 1;
+  if (!keep && given(t)[0]) skip[given(t)[0].key] = 'y';
+  return { marks: m, skip };
 }
 
 /* ---------- Import ---------- */

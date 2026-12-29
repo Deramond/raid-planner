@@ -107,6 +107,7 @@ export const act = {
     for (const x of c.steps.slice(0, end + 1)) if (!x.opt && !m[x.key] && (!x.group || x.group === g || P.branchState(c, marksOf(c), skipOf(c), x.group) === 'yes')) m[x.key] = Date.now();
     edit(`Story ${c.name}: up to ${c.steps[end].text}`, [['story', c.id, m]]); toast(`${c.name}: ticked up to this objective`, true); r('calc');
   },
+  casekept: (d, e, r) => { const x = P.caseRoute(story.list, !!d.v, per('story'), per('skip')), t = d.v ? 'Armored case kept' : 'Armored case given to Prapor'; edit(`Story: ${t}`, [['story', 'falling-skies', x.marks], ['skip', 'the-ticket', x.skip]]); toast(t, true); r('calc'); },
   route: (d, e, r) => { const c = chap(d.c), s = { ...skipOf(c) }, v = d.v === 'no' ? 1 : 'y'; if (s[d.g] === v) delete s[d.g]; else s[d.g] = v; edit(`Story path in ${c.name}`, [['skip', c.id, s]], false); r('calc'); },
   hf: (d, e, r) => { vw().f = d.v; r('save'); }, build: (d, e, r) => { setLevel(d.id, D.hideout[d.id].level + 1); r('calc'); },
   part: (d, e, r) => { const p = partOf(d.id); setPart(d.id, d.d === 'all' ? p.i.n : (D.parts[d.id] || 0) + +d.d); r('calc'); },

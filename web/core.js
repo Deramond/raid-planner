@@ -194,7 +194,7 @@ export function compute() {
   for (const id in values) if (hiddenQ.has(id) || blocked.has(id) || next.skip[id] || (!S.available && st[id].s === 'available' && !(S.goal === 'prestige' && M.quests[id].prestige != null))) delete values[id]; // die Annahme der Prestige-Quest ist in PvE nicht aus den Logs erkennbar
   // Grosser Hinweis im Modus "Prestige". Hier zaehlt auch die Karte des laufenden Raids: Danach fehlt sie wieder.
   const stops = S.goal === 'prestige' && aim ? { quests: L.prestigeStops(M, st, prog, aim, S.hidden), story: P.storyStops(story.list, aim.story, per('story'), per('skip'), S.hidden) } : { quests: [], story: [] };
-  const caseAsk = !!(S.goal === 'prestige' && aim) && P.caseChoice(story.list, aim.story, per('story'), per('skip'));
+  const caseAsk = S.goal === 'prestige' && aim ? P.caseChoice(story.list, aim.story, per('story'), per('skip')) : '';
   const loads = raids.map(r => (r.start - r.load) / 60000).filter(x => x > 0 && x < 10).sort((a, b) => a - b);
   // Im Team rechnen alle mit denselben Werten, damit jeder dieselbe Reihenfolge der Karten sieht.
   const crew = S.room.code && S.room.plan !== false && S.room.quests ? squad.list.filter(m => m.on && m.q && m.mode === md) : [];

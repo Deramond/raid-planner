@@ -33,10 +33,15 @@ export function viewStops() {
 }
 /** Grosser Hinweis vor der Entscheidung ueber den Koffer. Behalten spart den Umweg ueber den Leuchtturmwaerter; Prestige 6 verlangt danach noch ein Ende, und das wird dadurch teurer (Stand 12/2026, tarkovforge.com und timesaver.gg). */
 export function viewCase() {
-  if (!D.caseAsk) return ''; const v = D.ctx.aim.v, whole = D.ctx.aim.story.some(x => x.id === 'the-ticket' && !x.until);
-  return `<section class="stops tip" role="alert"><h2>${whole ? 'Armored case: keeping it is the shortest way' : 'Keep the armored case!'}</h2><p>Shortest way to the Ticket for prestige ${v}: <b>do not give the case to Prapor</b> at the end of Falling Skies. Open it yourself in the next chapter. You cannot undo this choice.</p>
+  if (!D.caseAsk) return ''; const v = D.ctx.aim.v, whole = D.ctx.aim.story.some(x => x.id === 'the-ticket' && !x.until), ask = D.caseAsk === 'ask';
+  const acts = '<p class="acts"><button class="go" data-a="casekept" data-v="1">I kept the case</button><button data-a="casekept">I gave it to Prapor</button></p>';
+  const intel = D.M.hideout.find(h => h.key === 'intelligence-center'), mech = Object.values(D.M.trader).find(t => t.key === 'mechanic'), il = D.hideout[intel?.id]?.level || 0, ml = D.prof.traders[mech?.id] || 1;
+  const prep = [il < 1 && 'Intelligence Center level 1', ml < 2 && `loyalty level 2 with Mechanic (you: ${ml})`].filter(Boolean), ready = prep.length ? `<p><b>Prepare now:</b> The Ticket also needs ${prep.join(' and ')}.</p>` : '';
+  if (ask) return `<section class="stops koffer" role="alert"><h2>What did you do with the armored case?</h2><p>Your answer decides which steps of The Ticket are planned for prestige ${v}.</p>${ready}${acts}</section>`;
+  return `<section class="stops koffer" role="alert"><h2>${whole ? 'Armored case: keeping it is the shortest way' : 'Keep the armored case!'}</h2><p>Shortest way to the Ticket for prestige ${v}: <b>do not give the case to Prapor</b> at the end of Falling Skies. Open it yourself in the next chapter. You cannot undo this choice.</p>
     <ul><li><b>Keep it:</b> get the experimental signal jammer from The Lab, talk to Mechanic, unlock the case at the Workbench (level 1) and unpack it.</li><li><b>Give it to Prapor:</b> all of that too, but first you need access to Lightkeeper, 3 TerraGroup Blue Folders, and a yellow flare plus 15 kills on Interchange in one raid.</li></ul>
-    <p>Keeping it lowers your reputation with Prapor.${whole ? ` <b>Prestige ${v} needs the whole chapter:</b> after keeping the case, the Survivor ending costs 500 instead of 300 million roubles, and Prapor adds tasks for Survivor and Fallen. Choose your ending first.` : ''}</p></section>`;
+    <p>Keeping it lowers your reputation with Prapor.${whole ? ` <b>Prestige ${v} needs the whole chapter:</b> after keeping the case, the Survivor ending costs 500 instead of 300 million roubles, and Prapor adds tasks for Survivor and Fallen. Choose your ending first.` : ''}</p>${ready}
+    <p>Once you have decided in game, click here. This completes Falling Skies and plans the right steps of The Ticket:</p>${acts}</section>`;
 }
 function prestige() {
   const v = D.prestige.v, next = D.M.prestige.find(p => p.prestigeLevel === v + 1), t = D.prestigeTimes, cs = next ? next.conditions.map(condition) : [], ok = cs.filter(c => c.ok).length;

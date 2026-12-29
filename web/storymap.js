@@ -135,6 +135,11 @@ export function locate(chapters) {
     c.starts = STARTS[c.id] || [];
     const by = {}; for (const [slugs, spots, only] of SPOTS[c.id] || []) for (const s of slugs) by[s] = { spots, only };
     for (const s of c.steps) { const x = by[leaf(s.key)]; s.spots = x?.spots || []; if (x) s.maps = [...new Set([...(x.only ? [] : s.maps), ...x.spots.map(p => p.map)])]; }
+    // Das Wiki nennt diese Oberziele vor dem Jammer, sie gehen aber erst mit ihm. Die Schluessel bleiben, damit alte Haken weiter gelten.
+    if (c.id === 'the-ticket') {
+      const late = c.steps.filter(s => ['unlock-the-armored-case', 'obtain-the-ticket'].includes(s.key)), rest = c.steps.filter(s => !late.includes(s)), i = rest.findIndex(s => s.key === 'use-the-experimental-signal-jammer-to-unlock-the-case');
+      if (i >= 0) c.steps = [...rest.slice(0, i + 1), ...late, ...rest.slice(i + 1)];
+    }
   }
   return chapters;
 }
