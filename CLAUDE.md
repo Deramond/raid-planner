@@ -61,6 +61,7 @@ Ein Push auf `main` startet `.github/workflows/pages.yml`, nach etwa einer Minut
 - Positions-Screenshots werden standardmäßig aufgeräumt (abschaltbar), nur neue und nie andere Dateien. Auf der Website erst nach einem Klick auf „Allow cleanup“, weil der Browser die Freigabe verlangt und endgültig löscht.
 - Keycard-Räume in The Lab sind in der Farbe ihrer Karte markiert, standardmäßig an.
 - Quest-Ziele in nummerierten Räumen zeigen die Raumnummer in Klammern hinter dem Text.
+- Das Symbol für teilbare Team-Ziele steht nur bei Kill-Zielen, nicht bei Orten, Extrahieren oder Benutzen.
 - Kartensuche: Treffer getrennt nach „This map“ und „Other maps“.
 
 ## Von Hand gepflegte Daten
