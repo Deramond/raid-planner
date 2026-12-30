@@ -175,7 +175,9 @@ export function eventsFor(md, raw) {
 export const prestigeTimes = md => P.mergeTimes((logs.prestiges || []).filter(p => p.m === md && (!S.logPause || p.t <= S.logPause)).map(p => p.t), S.prestigeAt[md] || []);
 
 /** Gewaehlte Story-Wege samt Vorgabe (schnellster Weg durch The Ticket). Nur zum Lesen, gespeichert wird per('skip'). */
-export const routes = () => fastRoute(story.list, per('story'), per('skip'));
+export const routes = (v = D.prestige?.v) => fastRoute(story.list, per('story'), per('skip'), lastRun(v));
+/** Letzter Durchlauf vor Prestige 6: keine Vorgabe in The Ticket, nur die Uebersicht aller Wege. */
+export const lastRun = (v = D.prestige?.v) => v >= 5;
 
 export function compute() {
   const M = D.M, md = mode(), ev = eventsFor(md), pt = prestigeTimes(md);
@@ -205,14 +207,14 @@ export function compute() {
   const hiddenQ = new Set(per('hiddenQ', [])), blocked = L.blockedQuests(M, st, prog, S.hidden.filter(k => k !== live?.key)); for (const id of L.ancestors(M, per('pins', []))) blocked.delete(id);
   for (const id in values) if (hiddenQ.has(id) || blocked.has(id) || next.skip[id] || (!S.available && st[id].s === 'available' && !(S.goal === 'prestige' && M.quests[id].prestige != null))) delete values[id]; // die Annahme der Prestige-Quest ist in PvE nicht aus den Logs erkennbar
   // Grosser Hinweis im Modus "Prestige". Hier zaehlt auch die Karte des laufenden Raids: Danach fehlt sie wieder.
-  const stops = S.goal === 'prestige' && aim ? { quests: L.prestigeStops(M, st, prog, aim, S.hidden), story: P.storyStops(story.list, aim.story, per('story'), routes(), S.hidden) } : { quests: [], story: [] };
+  const stops = S.goal === 'prestige' && aim ? { quests: L.prestigeStops(M, st, prog, aim, S.hidden), story: P.storyStops(story.list, aim.story, per('story'), routes(prestige.v), S.hidden) } : { quests: [], story: [] };
   const caseAsk = S.goal === 'prestige' && aim ? P.caseChoice(story.list, aim.story, per('story'), per('skip')) : '';
   const loads = raids.map(r => (r.start - r.load) / 60000).filter(x => x > 0 && x < 10).sort((a, b) => a - b);
   // Im Team rechnen alle mit denselben Werten, damit jeder dieselbe Reihenfolge der Karten sieht.
   const crew = S.room.code && S.room.plan !== false && S.room.quests ? squad.list.filter(m => m.on && m.q && m.mode === md) : [];
   const done = Object.values(base).filter(b => b.s === 'done').length, focus = S.room.focus, weights = crew.length ? L.teamWeights(focus, [{ id: S.room.id, done }, ...crew]) : {}, heavy = crew.map(m => ({ ...m, w: weights[m.id] }));
   // Prestige: die Pflichtschritte der Story gehoeren zur Route. told: im Vorausplanen schon erledigte Schritte.
-  const way = routes(), tale = (told, ahead) => { const m = { ...per('story') }; for (const t of told) m[t.c.id] = { ...m[t.c.id], [t.s ? t.s.key : '_start']: 1 }; return P.storyPlan(story.list, aim.story, m, way, ahead); }, onAim = S.goal === 'prestige' && aim && story.list, storyNow = onAim ? tale([]) : { maps: {}, now: [] };
+  const way = routes(prestige.v), tale = (told, ahead) => { const m = { ...per('story') }; for (const t of told) m[t.c.id] = { ...m[t.c.id], [t.s ? t.s.key : '_start']: 1 }; return P.storyPlan(story.list, aim.story, m, way, ahead); }, onAim = S.goal === 'prestige' && aim && story.list, storyNow = onAim ? tale([]) : { maps: {}, now: [] };
   const ctx = { model: M, st, prog, values, aim, merge: S.merge, story: storyNow.maps, storyAt: onAim ? told => tale(told, true).maps : null, mates: heavy, without: new Set(Object.keys(per('without'))), omit: new Set([...hiddenQ, ...blocked]), exit: Object.fromEntries(Object.entries(next.exit).map(([k, x]) => [k, x[0]])), weight: weights[S.room.id] ?? 1, mode: md === 'pve' ? 'pve' : 'regular', overhead: crew.length ? 6 : 4 + (loads[loads.length >> 1] || 2) };
   // Nur Screenshots aus dem laufenden Raid zaehlen, sonst laege der Punkt auf der falschen Karte.
   const trail = live ? shots.shots.filter(s => s.t >= live.load).map(L.parseShot) : [], me = trail[trail.length - 1] || null;

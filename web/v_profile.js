@@ -1,8 +1,8 @@
 // Profil: Prestige, Durchlaeufe und Archiv, Fertigkeiten, Erfolge.
-import { S, D, ui, mode, per, routes, edit, story, loadItems, eventsFor, logs, RUNKEYS, MODES } from './core.js';
+import { S, D, ui, mode, per, routes, lastRun, edit, story, loadItems, eventsFor, logs, RUNKEYS, MODES } from './core.js';
 import * as P from './progress.js';
 import { MAPS } from './maps.js';
-import { gaveCase, routeStep } from './ticket.js';
+import { gaveCase, routeStep, WAYS } from './ticket.js';
 import { esc, num, many, day, when, dur, icon, seg, bar, opt, rewards, traderName, toast } from './ui.js';
 
 const vw = () => (S.view.prof = { tab: 'prestige', ach: 'open', find: '', ...S.view.prof });
@@ -34,25 +34,33 @@ export function viewStops() {
 }
 /** Marke und Tipp an jedem Schritt, der auf dem schnellsten Weg durch The Ticket liegt. */
 export function routeNote(c, s) {
-  const x = routeStep(story.list, c, s, per('story'), routes()); if (!x) return '';
-  return `<span class="fast"><span class="tag warn">Fastest route${x.n ? `, step ${x.n} of ${x.total}` : ''}</span>${x.hint ? ` <span class="small">${esc(x.hint)}</span>` : ''}${x.next && !per('story')[c.id]?.[s.key] ? ` <span class="small dim">Then: ${esc(x.next.text)}</span>` : ''}</span>`;
+  const x = routeStep(story.list, c, s, per('story'), routes(), lastRun()); if (!x) return '';
+  return `<span class="fast"><span class="tag warn">${lastRun() ? 'Your route' : 'Fastest route'}${x.n ? `, step ${x.n} of ${x.total}` : ''}</span>${x.hint ? ` <span class="small">${esc(x.hint)}</span>` : ''}${x.next && !per('story')[c.id]?.[s.key] ? ` <span class="small dim">Then: ${esc(x.next.text)}</span>` : ''}</span>`;
 }
 /** Kasten im Kapitel The Ticket: welcher Weg geplant ist und wie man davon abweicht. */
 export function viewRoute(c) {
-  if (c.id !== 'the-ticket' || !c.steps.length) return ''; const way = routes(), gave = gaveCase(story.list, per('story'), way), r = c.groups.find(g => /^if you refuse/i.test(g.text));
+  if (c.id !== 'the-ticket' || !c.steps.length || lastRun()) return ''; const way = routes(), gave = gaveCase(story.list, per('story'), way), r = c.groups.find(g => /^if you refuse/i.test(g.text));
   if (!r || P.branchState(c, per('story')[c.id] || {}, way[c.id] || {}, r.key) !== 'yes') return '<p class="small dim">You chose another ending, so the fastest route (Survivor) is not shown.</p>';
   return `<div class="fastbox"><b>Fastest route: ${gave ? '' : 'keep the armored case, '}refuse Mr. Kerman, Survivor ending</b><p class="small">${gave ? 'You gave the case to Prapor, so you first have to get it back through Lightkeeper. In return Prapor only wants 300 million roubles and sets no tasks.' : 'No Lightkeeper, no Bitcoin and no evidence hunt. In return Prapor wants 500 million roubles and three tasks within 72 hours.'} For another route, choose your ending at the top or change a condition under “All objectives”.</p>${P.chapterPhase(story.list.find(x => x.id === 'falling-skies'), story.list, per('story'), way) !== 'done' ? '' : `<p class="acts">${gave ? '<button data-a="casekept" data-v="1">I kept the case after all</button>' : '<button data-a="casekept">I gave the case to Prapor</button>'}</p>`}</div>`;
 }
-/** Grosser Hinweis vor der Entscheidung ueber den Koffer. Behalten spart den Umweg ueber den Leuchtturmwaerter; Prestige 6 verlangt danach noch ein Ende, und das wird dadurch teurer (Stand 12/2026, tarkovforge.com und timesaver.gg). */
+/** Letzter Durchlauf vor Prestige 6: alle Wege durch The Ticket nebeneinander, ohne Vorauswahl. */
+export function viewWays(open = true) {
+  const t = (story.list || []).find(c => c.id === 'the-ticket'); if (!lastRun() || !t?.steps.length || P.chapterPhase(t, story.list, per('story'), routes()) === 'done') return '';
+  const end = per('story')._ending || '', li = l => `<ul class="small">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`, card = ([n, how, l]) => `<div class="way ${n === end ? 'on' : ''}"><h4>${esc(n)}${n === end ? ' <span class="tag ok">your ending</span>' : ''}</h4><p class="small dim">${esc(how)}</p>${li(l)}</div>`;
+  return `<details class="panel ways" data-key="ways" ${open ? 'open' : ''}><summary><b>The Ticket: all routes compared</b></summary><p class="small">Nothing is preselected in this run. Prestige 6 needs the whole chapter, any ending counts. The planner follows what you choose under “Your ending” and at the conditions.</p>
+    <h3>Needed on every route</h3>${li(WAYS.all)}<h3>1. The armored case</h3><div class="waygrid">${WAYS.case.map(card).join('')}</div><h3>2. Mr. Kerman and the ending</h3><div class="waygrid">${WAYS.ends.map(card).join('')}</div></details>`;
+}
+/** Grosser Hinweis vor der Entscheidung ueber den Koffer. Behalten spart den Umweg ueber den Leuchtturmwaerter; im letzten Durchlauf vor Prestige 6 ohne Empfehlung, siehe viewWays (Stand 12/2026, tarkovforge.com und timesaver.gg). */
 export function viewCase() {
-  if (!D.caseAsk) return ''; const v = D.ctx.aim.v, whole = D.ctx.aim.story.some(x => x.id === 'the-ticket' && !x.until), ask = D.caseAsk === 'ask';
-  const acts = '<p class="acts"><button class="go" data-a="casekept" data-v="1">I kept the case</button><button data-a="casekept">I gave it to Prapor</button></p>';
+  if (!D.caseAsk) return ''; const v = D.ctx.aim.v, ask = D.caseAsk === 'ask';
+  const acts = `<p class="acts"><button ${lastRun() ? '' : 'class="go"'} data-a="casekept" data-v="1">I kept the case</button><button data-a="casekept">I gave it to Prapor</button></p>`;
   const intel = D.M.hideout.find(h => h.key === 'intelligence-center'), mech = Object.values(D.M.trader).find(t => t.key === 'mechanic'), il = D.hideout[intel?.id]?.level || 0, ml = D.prof.traders[mech?.id] || 1;
   const prep = [il < 1 && 'Intelligence Center level 1', ml < 2 && `loyalty level 2 with Mechanic (you: ${ml})`].filter(Boolean), ready = prep.length ? `<p><b>Prepare now:</b> The Ticket also needs ${prep.join(' and ')}.</p>` : '';
+  if (lastRun()) return `<section class="stops koffer" role="alert"><h2>${ask ? 'What did you do with the armored case?' : 'Armored case: decide before you hand it over'}</h2><p>You cannot undo this choice in game. The planner does not preselect anything, “All routes compared” shows what each option costs. Click here once you have decided:</p>${ready}${acts}</section>`;
   if (ask) return `<section class="stops koffer" role="alert"><h2>What did you do with the armored case?</h2><p>Your answer decides which steps of The Ticket are planned for prestige ${v}. Until then the fastest route is planned, with the case kept.</p>${ready}${acts}</section>`;
-  return `<section class="stops koffer" role="alert"><h2>${whole ? 'Armored case: keeping it is the shortest way' : 'Keep the armored case!'}</h2><p>Shortest way to the Ticket for prestige ${v}: <b>do not give the case to Prapor</b> at the end of Falling Skies. Open it yourself in the next chapter. You cannot undo this choice.</p>
+  return `<section class="stops koffer" role="alert"><h2>Keep the armored case!</h2><p>Shortest way to the Ticket for prestige ${v}: <b>do not give the case to Prapor</b> at the end of Falling Skies. Open it yourself in the next chapter. You cannot undo this choice.</p>
     <ul><li><b>Keep it:</b> get the experimental signal jammer from The Lab, talk to Mechanic, unlock the case at the Workbench (level 1) and unpack it.</li><li><b>Give it to Prapor:</b> all of that too, but first you need access to Lightkeeper, 3 TerraGroup Blue Folders, and a yellow flare plus 15 kills on Interchange in one raid.</li></ul>
-    <p>Keeping it lowers your reputation with Prapor.${whole ? ` <b>Prestige ${v} needs the whole chapter:</b> after keeping the case, the Survivor ending costs 500 instead of 300 million roubles, and Prapor adds tasks for Survivor and Fallen. It is still the fastest route and the default here.` : ''}</p>${ready}
+    <p>Keeping it lowers your reputation with Prapor.</p>${ready}
     <p>Once you have decided in game, click here. This completes Falling Skies and plans the right steps of The Ticket:</p>${acts}</section>`;
 }
 function prestige() {

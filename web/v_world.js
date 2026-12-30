@@ -1,8 +1,8 @@
 // Ansichten Story, Haendler und Hideout.
-import { D, S, story, loadStory, per, routes, edit, pref } from './core.js';
+import { D, S, story, loadStory, per, routes, lastRun, edit, pref } from './core.js';
 import * as P from './progress.js';
 import { MAPS } from './maps.js';
-import { viewCase, viewRoute, routeNote } from './v_profile.js';
+import { viewCase, viewWays, viewRoute, routeNote } from './v_profile.js';
 import { esc, num, many, dur, bar, icon, ext, traderName, avatar, opt, seg, prefBox, toast, wikiBlock, rewards } from './ui.js';
 
 /* ---------- Story ---------- */
@@ -11,7 +11,7 @@ export function viewStory() {
   if (!story.list) return story.error ? `<p class="empty">${esc(story.error)} <button data-a="storyretry">Try again</button></p>` : '<p class="loading">Loading chapters from the wiki …</p>';
   const all = story.list.map(c => [c, P.chapterState(c, marksOf(c), skipOf(c)), P.chapterPhase(c, story.list, per('story'), routes())]), n = all.filter(x => x[1].complete).length, end = per('story')._ending || '';
   const f = S.view.story?.f || 'active', of = k => all.filter(x => x[2] === k), list = f === 'all' ? all : of(f);
-  return `${viewCase()}<div class="hero"><div><h1>Story</h1><p class="dim">${n} of ${all.length} chapters completed</p></div><label>Your ending <select data-a="ending">${opt('', 'Fastest: Survivor', end)}${story.endings.map(e => opt(e, e, end)).join('')}</select></label></div>
+  return `${viewCase()}${viewWays()}<div class="hero"><div><h1>Story</h1><p class="dim">${n} of ${all.length} chapters completed</p></div><label>Your ending <select data-a="ending">${opt('', lastRun() ? 'Undecided' : 'Fastest: Survivor', end)}${story.endings.map(e => opt(e, e, end)).join('')}</select></label></div>
   <p class="small dim" style="margin-bottom:12px">Tarkov does not log story progress, so you tick it off here. The objectives come from the wiki, a ✦ leads to the location on the map.${story.error ? ' ' + esc(story.error) : ''}</p>
   <div class="filters">${seg('stf', f, [['active', `Active (${of('active').length})`], ['start', `Can start (${of('start').length})`], ['all', `All (${all.length})`]])}</div>
   ${list.map(([c, s, ph]) => (f === 'active' ? running(c, s) : f === 'start' ? startable(c) : chapter(c, s, ph))).join('') || `<p class="empty">${f === 'active' ? 'No chapter in progress. Look under “Can start”.' : 'No chapter to start right now.'}</p>`}`;
@@ -29,7 +29,7 @@ function startable(c) {
   return `<section class="panel chapter" id="ch-${c.id}"><div class="chead"><h2>${esc(c.name)}</h2><span class="small dim">${many(c.steps.filter(x => !x.opt && !x.group).length, 'objective', 'objectives')}</span></div><p class="small pre">${esc(c.req || (c.id === 'the-ticket' ? 'Follows Falling Skies.' : ''))}</p>${viewRoute(c)}
   ${maps.length ? `<p class="acts">${maps.map(m => (D.keys.includes(m) ? `<button class="tag story" data-a="sstart" data-c="${c.id}" data-m="${m}" title="Show on the map">✦ ${esc(MAPS[m].name)}</button>` : `<span class="tag">${esc(MAPS[m].name)}</span>`)).join('')}</p>` : ''}<p class="acts"><button class="go" data-a="chstart" data-c="${c.id}">Chapter started</button>${ext(c.url, 'Wiki')}</p></section>`;
 }
-const branchRow = (c, g, gs) => { const b = (v, l) => `<button data-a="route" data-c="${c.id}" data-g="${g.key}" data-v="${v}" class="${gs === v ? 'on' : ''}" aria-pressed="${gs === v}">${l}</button>`; return `<div class="branch ${gs === 'no' ? 'off' : ''}"><b>${esc(g.text)}${skipOf(c)[g.key] === 'dy' ? ' <span class="tag warn">fastest route</span>' : ''}</b><span class="nowrap">${b('yes', 'Applies')} ${b('no', 'Does not apply')}</span></div>`; };
+const branchRow = (c, g, gs) => { const b = (v, l) => `<button data-a="route" data-c="${c.id}" data-g="${g.key}" data-v="${v}" class="${gs === v ? 'on' : ''}" aria-pressed="${gs === v}">${l}</button>`; return `<div class="branch ${gs === 'no' ? 'off' : ''}"><b>${esc(g.text)}${skipOf(c)[g.key] === 'dy' && !lastRun() ? ' <span class="tag warn">fastest route</span>' : ''}</b><span class="nowrap">${b('yes', 'Applies')} ${b('no', 'Does not apply')}</span></div>`; };
 /** Ein Ziel; live: gerade dran, dann fuehrt ✦ zum Ort. */
 function stepRow(c, x, live) {
   const marks = marksOf(c), done = marks[x.key] || marks._done;

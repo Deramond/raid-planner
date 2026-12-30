@@ -247,9 +247,9 @@ export function parseStory(html, mapOf = () => null) {
   };
   const scan = els => {
     for (const e of els) {
-      const t = clean(e.textContent), head = /^H[3-6]$/.test(e.tagName) || (['P', 'B'].includes(e.tagName) && /^((only )?if |once )/i.test(t));
+      const t = clean(e.textContent), head = /^H[3-6]$/.test(e.tagName) || (['P', 'B'].includes(e.tagName) && /^((only )?if |once |after .* or if )/i.test(t));
       if (head && t) {
-        const own = /^(only )?if /i.test(t);
+        const own = /^((only )?if |after )/i.test(t);
         if (own) { if (lastKind !== 'if') cluster++; const pre = 'g' + slug(t), n = groups.filter(g => g.pre === pre).length; group = { key: pre + (n ? '~' + (n + 1) : ''), pre, text: t, cluster, choice: true }; /* dieselbe Bedingung steht in mehreren Enden */ groups.push(group); lastKind = 'if'; }
         else { group = null; lastKind = ''; }
       } else if (e.tagName === 'HR') { group = null; lastKind = ''; cluster++; }
@@ -339,7 +339,7 @@ export function storyStops(list, need, marks = {}, skips = {}, ignored = []) {
 
 /** Wege in The Ticket, die davon abhaengen, ob Prapor den gepanzerten Koffer bekam. */
 const CASE = /armou?red case/i;
-export const given = c => c.groups.filter(g => CASE.test(g.text) && /\b(given|gave)\b/i.test(g.text)), kept = c => c.groups.filter(g => CASE.test(g.text) && /\bkept\b/i.test(g.text));
+export const given = c => c.groups.filter(g => CASE.test(g.text) && !/^after /i.test(g.text) && /\b(given|gave)\b/i.test(g.text)), kept = c => c.groups.filter(g => CASE.test(g.text) && /\bkept\b/i.test(g.text));
 /** Hinweis zum gepanzerten Koffer, nur wenn das naechste Prestige das Ticket verlangt: 'decide' ab dem Schritt, der ihn holt, bis Falling Skies fertig ist; 'ask', solange danach offen ist, wie die Entscheidung ausfiel. Sonst ''. */
 export function caseChoice(list, need, marks = {}, skips = {}) {
   const at = id => (list || []).find(x => x.id === id), c = at('falling-skies'), t = at('the-ticket'), want = need.find(x => x.id === 'the-ticket');

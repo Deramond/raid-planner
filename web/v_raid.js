@@ -7,7 +7,7 @@ import { mountMap, pinColor, PALETTES, typeName } from './mapview.js';
 import { chapterPhase, activeSteps, gameClock, GYMLATER } from './progress.js';
 import * as G from './v_figs.js';
 import { finder } from './v_find.js';
-import { condition, viewStops, viewCase, routeNote } from './v_profile.js';
+import { condition, viewStops, viewCase, viewWays, routeNote } from './v_profile.js';
 import { $, esc, many, num, when, icon, objRow, star, questInfo, traderName, avatar, ext, opt, badge, mateRow, agoTag, ago, dot, toast, STATUS } from './ui.js';
 
 const planOf = key => (D.live?.key === key && D.livePlan) || D.rank.find(r => r.key === key);
@@ -126,7 +126,7 @@ export function view() {
   const taleNo = t => gs.find(g => g.story && (t.s ? g.steps?.some(x => x.s === t.s) : g.c === t.c)), taleRow = t => { const g = taleNo(t); return t.s ? rowHere(t, g?.n, false) : `<div class="obj step startrow"><span></span><span class="t">Start this chapter<span class="small dim block">${esc(g?.hint || '')}</span></span>${g ? `<button class="no story" data-a="sstart" data-c="${t.c.id}" data-m="${key}" data-i="${g.id}" title="Show on the map" aria-label="Show on the map">${g.n}</button>` : '<span></span>'}</div>`; };
   const tales = [...new Set(p.story.map(t => t.c))].map(c => `<article class="quest"><div class="qhead"><h3>Story: ${esc(c.name)}</h3><button class="mini" data-a="chapter" data-c="${c.id}">Open chapter</button></div><p class="small dim">Required for prestige ${D.ctx.aim?.v}</p>${p.story.filter(t => t.c === c).map(taleRow).join('')}</article>`).join('');
   const theirs = p.picks.filter(c => !c.mine).length;
-  return `${viewCase()}${viewStops()}${teamBar(key)}${anyActive ? '' : '<div class="panel note">No active quest known yet. Under “Quests”, mark what you have accepted. After that the logs take over.</div>'}
+  return `${viewCase()}${S.goal === 'prestige' ? viewWays(false) : ''}${viewStops()}${teamBar(key)}${anyActive ? '' : '<div class="panel note">No active quest known yet. Under “Quests”, mark what you have accepted. After that the logs take over.</div>'}
   <nav class="maps" aria-label="Map ranking">${D.rank.map(r => `<button class="${r.key === key ? 'on' : ''} ${r.score ? '' : 'zero'}" data-a="map" data-m="${r.key}" aria-pressed="${r.key === key}" title="${esc(MAPS[r.key].name)}: ${[r.story.length ? many(r.story.length, 'story step', 'story steps') : '', r.picks.length ? `${many(r.picks.length, 'quest', 'quests')}, ${r.finishes.length} completable` : ''].filter(Boolean).join(', ') || (r.score ? 'only optional quests' : 'nothing to do')}"><span class="mn">${esc(short(r.key))}</span><span class="ms">${r.score ? Math.round(100 * r.score / max) : '–'}</span><i style="width:${100 * r.score / max}%"></i></button>`).join('')}</nav>
   <div class="rhead"><h1>${esc(MAPS[key].name)}</h1><span class="tag ${D.live?.key === key ? 'ok' : isBest ? 'warn' : ''}">${D.live?.key === key ? 'You are in this raid' : isBest ? 'Best choice now' : 'Selected map'}</span>
     <span class="small dim">In game <span id="clock">${clock.join(' or ')}</span> · ${info.minutes} min${info.players ? ` · ${esc(info.players)} players` : ''}${goon && Date.now() - goon < 6048e5 ? ` · Goons last seen ${when(goon)}` : ''}${srv ? ` · Server ${esc(S.prefs.privacy ? srv.split('-')[0] : srv.split(' ')[0])}` : ''}</span>

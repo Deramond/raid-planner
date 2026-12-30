@@ -56,7 +56,7 @@ Ein Push auf `main` startet `.github/workflows/pages.yml`, nach etwa einer Minut
 - Das Mausrad zoomt die Karte nicht, nur die Knöpfe + und −.
 - Story: nur aktive Schritte zeigen, startbare Kapitel per Filter. Ziele ohne klaren Ort bekommen keinen Marker.
 - Ziel „Prestige“: nur Quests und Story-Schritte, die das nächste Prestige zwingend verlangt.
-- The Ticket: Der schnellste Weg (Koffer behalten, Ende „Survivor“) ist die Vorgabe und steht an jedem Schritt.
+- The Ticket: Der schnellste Weg (Koffer behalten, Ende „Survivor“) ist die Vorgabe und steht an jedem Schritt. Ausnahme: Vor Prestige 6 wird nichts vorausgewählt, der Planer fasst nur alle Wege mit Aufgaben und Material zusammen.
 - Zusätzliches wie Figuren-Route und BTR ist abschaltbar und standardmäßig aus.
 - Positions-Screenshots werden standardmäßig aufgeräumt (abschaltbar), nur neue und nie andere Dateien. Auf der Website erst nach einem Klick auf „Allow cleanup“, weil der Browser die Freigabe verlangt und endgültig löscht.
 - Keycard-Räume in The Lab sind in der Farbe ihrer Karte markiert, standardmäßig an.
