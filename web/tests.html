@@ -21,6 +21,7 @@ import { DOCS, SEASON, docsOf } from './passdocs.js';
 import { noLoot, withLoot } from './lootgap.js';
 import { CARDS, cardRooms } from './keycards.js';
 import { ROOMS, roomOf } from './rooms.js';
+import { EXCEPT, squadHelp } from './squad.js';
 import * as C from './core.js';
 import { WEB, mayClean } from './api.js';
 const res = []; const ok = (n, c, x = '') => res.push(`${c ? 'OK    ' : 'FEHLER'} ${n} ${c ? '' : x}`);
@@ -303,6 +304,8 @@ for (const mode of ['regular', 'pve']) {
     const clash = all.filter(o => ROOMS[o.id]).filter(o => { const k = roomOf({ ...o, id: '', text: '' }, M.item); return k && !ROOMS[o.id].startsWith(k.split(',')[0]); }).map(o => o.text);
     ok(`${mode}: Raumnummern hinter Quest-Zielen`, room('5a3fb73b86f77458e0324376') === 'Room 206, two-story dorms' && room('5a68760f86f7743cc55d8709', 'Resort west wing on Shoreline') === 'Room 306' && room('5a2e958d86f77416be092111') === 'Room 328, east wing' && room('5979ef4586f77431307dc513', 'lighter from Dorm room 303') === '' && room('5979fc2686f77426d702a0f2') === '' && room('5b478f6886f774464201225a') === '' && !clash.length, clash.join());
     ok(`${mode}: Raum aus dem Schlüssel`, roomOf({ id: 'x', text: 'Find it', need: { shoreline: [['a']] } }, () => 'Health Resort west wing office room 104 key') === 'Room 104, west wing' && roomOf({ id: 'x', text: 'Find it', need: { shoreline: [['a', 'b']] } }, k => `Dorm room ${k === 'a' ? 1 : 2} key`) === '');
+    const can = w => Object.values(M.quests).filter(q => q.wiki?.includes('/wiki/' + w)).flatMap(q => q.objectives), solo = [...can('The_Punisher_-_Part_'), ...can('The_Tarkov_Shooter_-_Part_')];
+    ok(`${mode}: teilbare Ziele (Gruppe)`, solo.length > 13 && solo.every(o => !o.squad) && can('Shooter_Born_in_Heaven').some(o => o.squad) && all.some(o => o.squad && o.type === 'visit') && all.every(o => EXCEPT[o.id] !== undefined || !o.squad || ['shoot', 'visit', 'extract', 'useItem'].includes(o.type)) && !squadHelp({ id: 'x', type: 'giveItem' }, ''), solo.filter(o => o.squad).map(o => o.text).join());
     if (gone.length) res.push(`HINWEIS ${mode}: Raumnummern ohne Ziel in den Daten: ${gone.join()}`); }
   { const l = cardRooms(M.info['the-lab']), un = M.info['the-lab'].locks.filter(x => CARDS[x.key] && !CARDS[x.key][2].some(r => Math.hypot(r[2] - x.position.x, r[3] - x.position.z) < 15)).length;
     ok(`${mode}: Keycard-Räume in The Lab`, l.length === 9 && !un && Object.keys(CARDS).every(k => M.names[k + ' Name'] && l.some(r => r.key === k)) && l.filter(r => r.card === 'Black').map(r => r.short + floorAt('the-lab', r.p)).sort().join() === 'G12Main floor,R222nd floor' && !cardRooms(M.info.customs).length, un + ' ' + l.map(r => r.card + ' ' + r.short + ' ' + floorAt('the-lab', r.p)).join()); }

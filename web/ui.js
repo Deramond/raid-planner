@@ -5,6 +5,12 @@ import { MAPS } from './maps.js';
 import { loadWiki, wikiHtml } from './wiki.js';
 import { GUN } from './mapview.js';
 import { roomOf } from './rooms.js';
+const PAIR = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5.500 7.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM1 13.500c0-3 1.800-5 4.500-5s4.500 2 4.500 5zM11 7.500a2.200 2.200 0 1 0-1.300-4 4 4 0 0 1-.4 3.300c.4.400 1 .7 1.700.7zM11.400 13.500H15c0-2.900-1.500-4.800-4-4.800-.5 0-.9.1-1.300.2 1.100 1 1.700 2.600 1.700 4.600z"/></svg>';
+const sicon = t => ` <span class="squad" role="img" title="${t}" aria-label="${t}">${PAIR}</span>`;
+/** Symbol fuer Ziele, die auch Mitspieler der Gruppe erledigen koennen. */
+const squadObj = o => (o.squad ? sicon('Shared: anyone in your group can do this for you') : '');
+/** Dasselbe hinter dem Questnamen: mindestens ein Pflichtziel ist teilbar. */
+export const squadMark = q => { const l = q.objectives.filter(o => !o.optional), n = l.filter(o => o.squad).length; return n ? sicon(n === l.length ? 'Shared: your group can do every objective for you' : `Shared: your group can do ${n} of ${l.length} objectives for you`) : ''; };
 
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,13 +46,13 @@ export const badge = no => (no === undefined ? '<span></span>' : no === 'map' ? 
 /** Raumnummer in Klammern hinter dem Text eines Ziels. */
 const room = o => { const r = roomOf(o, D.M.item); return r ? ` <span class="room">(${esc(r)})</span>` : ''; };
 /** Ziel eines Mitspielers: nur lesen. */
-export const mateRow = (o, no, prog = {}) => `<div class="obj">${badge(no)}<span class="t">${esc(o.text)}${room(o)}</span><span class="small dim">${o.count > 1 ? `${num(prog[o.id] || 0)}/${num(o.count)}` : ''}</span></div>`;
+export const mateRow = (o, no, prog = {}) => `<div class="obj">${badge(no)}<span class="t">${esc(o.text)}${room(o)}${squadObj(o)}</span><span class="small dim">${o.count > 1 ? `${num(prog[o.id] || 0)}/${num(o.count)}` : ''}</span></div>`;
 export function objRow(o, no) {
   const n = D.prog[o.id] || 0, done = n >= o.count;
   const ctl = o.count > 1
     ? `<span class="cnt"><button data-a="cnt" data-o="${o.id}" data-d="-1" aria-label="One less">−</button><input class="n" inputmode="numeric" data-a="cntset" data-o="${o.id}" value="${Math.min(n, o.count)}" aria-label="Count">/${num(o.count)}<button data-a="cnt" data-o="${o.id}" data-d="1" aria-label="One more">+</button><button data-a="cnt" data-o="${o.id}" data-d="all" aria-label="Complete objective">✓</button></span>`
     : `<input type="checkbox" data-a="chk" data-o="${o.id}" ${done ? 'checked' : ''} aria-label="Objective done">`;
-  return `<div class="obj ${done ? 'done' : ''}" data-row="${o.id}">${badge(no)}<span class="t">${esc(o.text)}${room(o)}${o.fir ? ' <span class="tag warn">found in raid</span>' : ''}${o.optional ? ' <span class="dim">(optional)</span>' : ''}${o.night ? ' <span class="tag">Night</span>' : ''}</span>${ctl}</div>`;
+  return `<div class="obj ${done ? 'done' : ''}" data-row="${o.id}">${badge(no)}<span class="t">${esc(o.text)}${room(o)}${squadObj(o)}${o.fir ? ' <span class="tag warn">found in raid</span>' : ''}${o.optional ? ' <span class="dim">(optional)</span>' : ''}${o.night ? ' <span class="tag">Night</span>' : ''}</span>${ctl}</div>`;
 }
 export function whyText(w) {
   if (w.k === 'quest') return `“${D.M.quests[w.id].name}” ${w.status.includes('complete') ? 'completed' : w.status.includes('active') ? 'accepted' : 'failed'}`;
@@ -104,7 +110,7 @@ export function questCard(q, { open = false } = {}) {
     ${keys.length || (pref('prev') && q.reqs.length) || (pref('next') && nexts.length) || alt.length ? `<details data-key="rel:${q.id}"><summary class="small">Keys and connections</summary><div class="info">${keys.length ? `<h4>Keys</h4>${keys.map(([m, l]) => `<p class="small">${esc(MAPS[m]?.name || m)}: ${l.map(a => a.map(i => esc(D.M.item(i))).join(' or ')).join(', ')}</p>`).join('')}` : ''}${pref('prev') && q.reqs.length ? `<h4>Before</h4>${q.reqs.map(r => `<p>${link(r.id)}</p>`).join('')}` : ''}${pref('next') && nexts.length ? `<h4>After</h4>${nexts.map(i => `<p>${link(i)}</p>`).join('')}` : ''}${alt.length ? `<h4>Fails if you complete</h4>${alt.map(f => `<p>${link(f.id)}</p>`).join('')}` : ''}</div></details>` : ''}
     ${questInfo(q)}
     <div class="acts">${x.s !== 'active' ? b('active', x.s === 'available' ? 'Accepted' : 'Set as active') : ''}${x.s !== 'done' ? b('done', 'Completed') : ''}${x.s === 'locked' ? b('avail', 'Available in game') : ''}${pref('fail') && ['active', 'available'].includes(x.s) ? b('failed', 'Failed') : ''}${['active', 'done', 'failed'].includes(x.s) || x.src === 'confirmed' ? b('open', 'Reset') : ''}<button data-a="chain" data-q="${q.id}">Show chain</button><button data-a="hideq" data-q="${q.id}">${hid ? 'Unhide' : 'Hide'}</button><button data-a="copy" data-t="${esc(location.origin + location.pathname + '#quests/' + q.id)}">Copy link</button>${ext(q.wiki, 'Wiki')}</div>`;
-  return `<article class="quest" id="q-${q.id}"><div class="qhead"><h3>${esc(q.name)}</h3><span class="nowrap"><span class="tag ${TAGCLS[x.s]}">${STATUS[x.s] || 'Other faction'}</span>${star(q)}</span></div>
+  return `<article class="quest" id="q-${q.id}"><div class="qhead"><h3>${esc(q.name)}${squadMark(q)}</h3><span class="nowrap"><span class="tag ${TAGCLS[x.s]}">${STATUS[x.s] || 'Other faction'}</span>${star(q)}</span></div>
     <p class="small dim">${esc(traderName(q.trader))}${q.level ? `, from level ${q.level}` : ''}${maps.length ? ` · ${maps.map(m => esc(MAPS[m]?.name || m)).join(', ')}` : ' · any location'}${v?.unlocks ? ` · leads to ${many(v.unlocks, 'more quest', 'more quests')}` : ''}${{ inferred: ' · inferred from later quests', excluded: ' · excluded by another quest', manual: ' · set by you', confirmed: ' · confirmed by you' }[x.src] || ''}</p>
     ${pref('labels') && (D.kappa.has(q.id) || D.lk.has(q.id) || q.faction !== 'Any' || mates.length) ? `<p>${D.kappa.has(q.id) ? '<span class="tag">Kappa</span> ' : ''}${D.lk.has(q.id) ? '<span class="tag">Lightkeeper</span> ' : ''}${q.faction !== 'Any' ? `<span class="tag">${esc(q.faction)} only</span> ` : ''}${mates.map(n => `<span class="tag ok">also ${esc(n)}</span>`).join(' ')}</p>` : ''}
     ${pref('collapsed') ? `<details data-key="card:${q.id}"><summary class="small">More</summary>${inner}</details>` : inner}</article>`;

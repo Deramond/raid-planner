@@ -1,4 +1,5 @@
 // Quest-Zustand und Raid-Optimierer. Kein DOM, damit alles in tests.html pruefbar ist.
+import { squadHelp } from './squad.js';
 import { MAPS, mapKey } from './maps.js';
 
 const RAID_TYPES = new Set(['visit', 'extract', 'findQuestItem', 'plantItem', 'plantQuestItem', 'mark', 'shoot', 'useItem', 'experience']);
@@ -114,7 +115,7 @@ export function buildModel(raw, text, mapsRaw) {
       const extra = maps.length < ANYWHERE_FROM ? extraPoints(o, maps, points, info, mapById, text(o.id, '')) : {};
       const bring = o.type === 'mark' ? [o.markerItem || (o.items || [])[0]] : o.type === 'plantItem' ? o.items || [] : o.type === 'useItem' ? o.useAny || [] : [];
       q.objectives.push({
-        id: o.id, type: o.type, text: (fix.say || []).reduce((s, [a, b]) => s.replace(a, b), text(o.id, o.type)), count: o.count > 0 ? o.count : 1, optional: !!o.optional,
+        id: o.id, type: o.type, text: (fix.say || []).reduce((s, [a, b]) => s.replace(a, b), text(o.id, o.type)), count: o.count > 0 ? o.count : 1, optional: !!o.optional, squad: squadHelp(o, t.wikiLink),
         raid: RAID_TYPES.has(o.type), item: ITEM_TYPES.has(o.type), hard: HARD_TYPES.has(o.type),
         areas, extra, toll: tolls(o, maps, { ...extra, ...points }, info), task: o.task || null, status: o.status || [], trader: o.trader || null, level: o.level || 0,
         need,
