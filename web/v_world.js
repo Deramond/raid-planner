@@ -1,17 +1,17 @@
 // Ansichten Story, Haendler und Hideout.
-import { D, S, story, loadStory, per, edit, pref } from './core.js';
+import { D, S, story, loadStory, per, routes, edit, pref } from './core.js';
 import * as P from './progress.js';
 import { MAPS } from './maps.js';
-import { viewCase } from './v_profile.js';
+import { viewCase, viewRoute, routeNote } from './v_profile.js';
 import { esc, num, many, dur, bar, icon, ext, traderName, avatar, opt, seg, prefBox, toast, wikiBlock, rewards } from './ui.js';
 
 /* ---------- Story ---------- */
-const marksOf = c => per('story')[c.id] || {}, skipOf = c => per('skip')[c.id] || {};
+const marksOf = c => per('story')[c.id] || {}, skipOf = c => routes()[c.id] || {}, ownSkip = c => per('skip')[c.id] || {}; // skipOf samt Vorgabe, nur zum Lesen
 export function viewStory() {
   if (!story.list) return story.error ? `<p class="empty">${esc(story.error)} <button data-a="storyretry">Try again</button></p>` : '<p class="loading">Loading chapters from the wiki …</p>';
-  const all = story.list.map(c => [c, P.chapterState(c, marksOf(c), skipOf(c)), P.chapterPhase(c, story.list, per('story'), per('skip'))]), n = all.filter(x => x[1].complete).length, end = per('story')._ending || '';
+  const all = story.list.map(c => [c, P.chapterState(c, marksOf(c), skipOf(c)), P.chapterPhase(c, story.list, per('story'), routes())]), n = all.filter(x => x[1].complete).length, end = per('story')._ending || '';
   const f = S.view.story?.f || 'active', of = k => all.filter(x => x[2] === k), list = f === 'all' ? all : of(f);
-  return `${viewCase()}<div class="hero"><div><h1>Story</h1><p class="dim">${n} of ${all.length} chapters completed</p></div><label>Your ending <select data-a="ending">${opt('', 'Undecided', end)}${story.endings.map(e => opt(e, e, end)).join('')}</select></label></div>
+  return `${viewCase()}<div class="hero"><div><h1>Story</h1><p class="dim">${n} of ${all.length} chapters completed</p></div><label>Your ending <select data-a="ending">${opt('', 'Fastest: Survivor', end)}${story.endings.map(e => opt(e, e, end)).join('')}</select></label></div>
   <p class="small dim" style="margin-bottom:12px">Tarkov does not log story progress, so you tick it off here. The objectives come from the wiki, a ✦ leads to the location on the map.${story.error ? ' ' + esc(story.error) : ''}</p>
   <div class="filters">${seg('stf', f, [['active', `Active (${of('active').length})`], ['start', `Can start (${of('start').length})`], ['all', `All (${all.length})`]])}</div>
   ${list.map(([c, s, ph]) => (f === 'active' ? running(c, s) : f === 'start' ? startable(c) : chapter(c, s, ph))).join('') || `<p class="empty">${f === 'active' ? 'No chapter in progress. Look under “Can start”.' : 'No chapter to start right now.'}</p>`}`;
@@ -19,21 +19,21 @@ export function viewStory() {
 /** Laufendes Kapitel: nur, was jetzt dran ist. */
 function running(c, s) {
   const a = P.activeSteps(c, marksOf(c), skipOf(c));
-  return `<section class="panel chapter" id="ch-${c.id}"><div class="chead"><h2>${esc(c.name)}</h2><span class="small dim">${s.done} of ${many(s.total, 'objective', 'objectives')}</span></div>${bar(s.done, s.total, `${s.done} of ${s.total} objectives`)}
+  return `<section class="panel chapter" id="ch-${c.id}"><div class="chead"><h2>${esc(c.name)}</h2><span class="small dim">${s.done} of ${many(s.total, 'objective', 'objectives')}</span></div>${bar(s.done, s.total, `${s.done} of ${s.total} objectives`)}${viewRoute(c)}
   ${a.ask.length ? `<p class="small dim">Which of these applies to you?</p>${a.ask.map(g => branchRow(c, g, 'open')).join('')}` : ''}${a.steps.map(x => stepRow(c, x, true)).join('')}${a.ask.length || a.steps.length ? '' : '<p class="small dim">No open step left.</p>'}
   <details data-key="chall:${c.id}"><summary class="small">All objectives</summary>${stepList(c)}</details>${chapterActs(c)}</section>`;
 }
 /** Noch nicht begonnenes Kapitel: wie und wo es startet. */
 function startable(c) {
   const maps = [...new Set(c.starts.map(p => p.map))];
-  return `<section class="panel chapter" id="ch-${c.id}"><div class="chead"><h2>${esc(c.name)}</h2><span class="small dim">${many(c.steps.filter(x => !x.opt && !x.group).length, 'objective', 'objectives')}</span></div><p class="small pre">${esc(c.req || (c.id === 'the-ticket' ? 'Follows Falling Skies.' : ''))}</p>
+  return `<section class="panel chapter" id="ch-${c.id}"><div class="chead"><h2>${esc(c.name)}</h2><span class="small dim">${many(c.steps.filter(x => !x.opt && !x.group).length, 'objective', 'objectives')}</span></div><p class="small pre">${esc(c.req || (c.id === 'the-ticket' ? 'Follows Falling Skies.' : ''))}</p>${viewRoute(c)}
   ${maps.length ? `<p class="acts">${maps.map(m => (D.keys.includes(m) ? `<button class="tag story" data-a="sstart" data-c="${c.id}" data-m="${m}" title="Show on the map">✦ ${esc(MAPS[m].name)}</button>` : `<span class="tag">${esc(MAPS[m].name)}</span>`)).join('')}</p>` : ''}<p class="acts"><button class="go" data-a="chstart" data-c="${c.id}">Chapter started</button>${ext(c.url, 'Wiki')}</p></section>`;
 }
-const branchRow = (c, g, gs) => { const b = (v, l) => `<button data-a="route" data-c="${c.id}" data-g="${g.key}" data-v="${v}" class="${gs === v ? 'on' : ''}" aria-pressed="${gs === v}">${l}</button>`; return `<div class="branch ${gs === 'no' ? 'off' : ''}"><b>${esc(g.text)}</b><span class="nowrap">${b('yes', 'Applies')} ${b('no', 'Does not apply')}</span></div>`; };
+const branchRow = (c, g, gs) => { const b = (v, l) => `<button data-a="route" data-c="${c.id}" data-g="${g.key}" data-v="${v}" class="${gs === v ? 'on' : ''}" aria-pressed="${gs === v}">${l}</button>`; return `<div class="branch ${gs === 'no' ? 'off' : ''}"><b>${esc(g.text)}${skipOf(c)[g.key] === 'dy' ? ' <span class="tag warn">fastest route</span>' : ''}</b><span class="nowrap">${b('yes', 'Applies')} ${b('no', 'Does not apply')}</span></div>`; };
 /** Ein Ziel; live: gerade dran, dann fuehrt ✦ zum Ort. */
 function stepRow(c, x, live) {
   const marks = marksOf(c), done = marks[x.key] || marks._done;
-  return `<label class="obj step ${done ? 'done' : ''}" style="padding-left:${x.depth * 20}px"><input type="checkbox" data-a="story" data-c="${c.id}" data-s="${esc(x.key)}" ${done ? 'checked' : ''} ${marks._done ? 'disabled' : ''}><span class="t">${esc(x.text)}${x.opt ? ' <span class="dim">(optional)</span>' : ''}${x.maps.map(m => (live && D.keys.includes(m) && x.spots.some(p => p.map === m) ? ` <button class="tag story" data-a="smap" data-c="${c.id}" data-s="${esc(x.key)}" data-m="${m}" title="Show on the map">✦ ${esc(MAPS[m].name)}</button>` : ` <span class="tag">${esc(MAPS[m].name)}</span>`)).join('')}</span>${done || x.opt ? '<span></span>' : `<button class="upto" data-a="storyto" data-c="${c.id}" data-s="${esc(x.key)}" title="Tick this and every earlier objective">Up to here</button>`}</label>`;
+  return `<label class="obj step ${done ? 'done' : ''}" style="padding-left:${x.depth * 20}px"><input type="checkbox" data-a="story" data-c="${c.id}" data-s="${esc(x.key)}" ${done ? 'checked' : ''} ${marks._done ? 'disabled' : ''}><span class="t">${esc(x.text)}${x.opt ? ' <span class="dim">(optional)</span>' : ''}${x.maps.map(m => (live && D.keys.includes(m) && x.spots.some(p => p.map === m) ? ` <button class="tag story" data-a="smap" data-c="${c.id}" data-s="${esc(x.key)}" data-m="${m}" title="Show on the map">✦ ${esc(MAPS[m].name)}</button>` : ` <span class="tag">${esc(MAPS[m].name)}</span>`)).join('')}${routeNote(c, x)}</span>${done || x.opt ? '<span></span>' : `<button class="upto" data-a="storyto" data-c="${c.id}" data-s="${esc(x.key)}" title="Tick this and every earlier objective">Up to here</button>`}</label>`;
 }
 function stepList(c) {
   const marks = marksOf(c), skip = skipOf(c), live = P.activeSteps(c, marks, skip).steps; let last = null;
@@ -43,11 +43,11 @@ function stepList(c) {
     return gs === 'no' ? head : head + stepRow(c, x, live.includes(x));
   }).join('');
 }
-const chapterActs = c => { const marks = marksOf(c); return `<p class="acts">${marks._done ? '' : `<button data-a="chdone" data-c="${c.id}">Chapter completed</button>`}${Object.keys(marks).length || Object.keys(skipOf(c)).length ? `<button data-a="chreset" data-c="${c.id}">Reset chapter</button>` : ''}${ext(c.url, 'Wiki')}</p>${wikiBlock('story-' + c.id, c.url)}`; };
+const chapterActs = c => { const marks = marksOf(c); return `<p class="acts">${marks._done ? '' : `<button data-a="chdone" data-c="${c.id}">Chapter completed</button>`}${Object.keys(marks).length || Object.keys(ownSkip(c)).length ? `<button data-a="chreset" data-c="${c.id}">Reset chapter</button>` : ''}${ext(c.url, 'Wiki')}</p>${wikiBlock('story-' + c.id, c.url)}`; };
 function chapter(c, s, ph) {
   const label = { done: 'Completed', active: 'In progress', start: 'Can start', locked: 'Not available yet' }[ph], steps = stepList(c);
   return `<details class="panel chapter" data-key="ch:${c.id}" id="ch-${c.id}" ${s.done && !s.complete ? 'open' : ''}><summary><span class="ctitle"><b>${esc(c.name)}</b> <span class="tag ${ph === 'done' ? 'ok' : ph === 'active' ? 'warn' : ''}">${label}</span></span>${bar(s.complete ? 1 : s.done, s.complete ? 1 : s.total, `${s.done} of ${s.total} objectives`)}<span class="small dim">${s.complete ? '' : `${s.done} of ${many(s.total, 'objective', 'objectives')}${s.undecided ? `, ${many(s.undecided, 'condition', 'conditions')} to decide` : ''}${s.next && s.done ? ` · next: ${esc(s.next.text)}` : ''}`}</span></summary>
-  ${c.failed ? '<p>This chapter could not be loaded. <button data-a="storyretry">Try again</button></p>' : ''}${c.req ? `<h4>Requirement</h4><p class="small pre">${esc(c.req)}</p>` : ''}${steps}${s.stale.length ? `<p class="small dim">${many(s.stale.length, 'tick', 'ticks')} no longer match an objective because the wiki changed.</p>` : ''}
+  ${c.failed ? '<p>This chapter could not be loaded. <button data-a="storyretry">Try again</button></p>' : ''}${c.req ? `<h4>Requirement</h4><p class="small pre">${esc(c.req)}</p>` : ''}${viewRoute(c)}${steps}${s.stale.length ? `<p class="small dim">${many(s.stale.length, 'tick', 'ticks')} no longer match an objective because the wiki changed.</p>` : ''}
   ${chapterActs(c)}</details>`;
 }
 const chap = id => story.list.find(c => c.id === id);
@@ -108,14 +108,14 @@ export const act = {
     edit(`Story ${c.name}: up to ${c.steps[end].text}`, [['story', c.id, m]]); toast(`${c.name}: ticked up to this objective`, true); r('calc');
   },
   casekept: (d, e, r) => { const x = P.caseRoute(story.list, !!d.v, per('story'), per('skip')), t = d.v ? 'Armored case kept' : 'Armored case given to Prapor'; edit(`Story: ${t}`, [['story', 'falling-skies', x.marks], ['skip', 'the-ticket', x.skip]]); toast(t, true); r('calc'); },
-  route: (d, e, r) => { const c = chap(d.c), s = { ...skipOf(c) }, v = d.v === 'no' ? 1 : 'y'; if (s[d.g] === v) delete s[d.g]; else s[d.g] = v; edit(`Story path in ${c.name}`, [['skip', c.id, s]], false); r('calc'); },
+  route: (d, e, r) => { const c = chap(d.c), s = { ...ownSkip(c) }, v = d.v === 'no' ? 1 : 'y'; if (s[d.g] === v) delete s[d.g]; else s[d.g] = v; edit(`Story path in ${c.name}`, [['skip', c.id, s]], false); r('calc'); },
   hf: (d, e, r) => { vw().f = d.v; r('save'); }, build: (d, e, r) => { setLevel(d.id, D.hideout[d.id].level + 1); r('calc'); },
   part: (d, e, r) => { const p = partOf(d.id); setPart(d.id, d.d === 'all' ? p.i.n : (D.parts[d.id] || 0) + +d.d); r('calc'); },
 };
 export const parseNum = s => { const n = parseFloat(String(s).replace(/,(?=\d{3}(\D|$))/g, '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
 export const chg = {
   story: (d, e, r) => { const c = chap(d.c), m = { ...marksOf(c) }, s = c.steps.find(x => x.key === d.s); if (e.checked) m[d.s] = Date.now(); else delete m[d.s]; edit(`Story ${c.name}: ${s?.text || 'objective'}${e.checked ? '' : ' reopened'}`, [['story', c.id, m]], e.checked); if (e.checked) toast(`Done: ${s?.text || 'objective'}`, true); r('calc'); },
-  ending: (d, e, r) => { edit(`Story ending: ${e.value || 'undecided'}`, [['story', '_ending', e.value || undefined]], false); r('save'); },
+  ending: (d, e, r) => { edit(`Story ending: ${e.value || 'undecided'}`, [['story', '_ending', e.value || undefined]], false); r('calc'); },
   // Gespeichert wird nur die Abweichung zum berechneten Ansehen, damit spaetere Quests weiter mitzaehlen.
   rep: (d, e, r) => { const v = parseNum(e.value); if (v !== null) { const o = Math.round((v - (D.autoRep[d.t] || 0)) * 1000) / 1000; edit(`Reputation with ${traderName(d.t)}: ${num(v)}`, [['rep', d.t, o || undefined]], false); } r('calc'); },
   tl: (d, e, r) => { edit(`${traderName(d.t)} to LL${e.value}`, [['traders', d.t, +e.value]], false); r('calc'); },

@@ -1,13 +1,13 @@
 // Ansicht "Naechster Raid": Rangliste, Karte mit nummerierten Orten, Route, Packliste, Live-Position.
 import * as L from './logic.js';
-import { S, D, ui, per, mode, mpref, pref, edit, gymDue, gymTimer, save, story, squad, mateOf, teamList, elsewhere, nextRaid, btrNow, sawBtr, MAPPREFS } from './core.js';
+import { S, D, ui, per, routes, mode, mpref, pref, edit, gymDue, gymTimer, save, story, squad, mateOf, teamList, elsewhere, nextRaid, btrNow, sawBtr, MAPPREFS } from './core.js';
 import { ROUTES } from './btrlive.js';
 import { MAPS } from './maps.js';
 import { mountMap, pinColor, PALETTES, typeName } from './mapview.js';
 import { chapterPhase, activeSteps, gameClock, GYMLATER } from './progress.js';
 import * as G from './v_figs.js';
 import { finder } from './v_find.js';
-import { condition, viewStops, viewCase } from './v_profile.js';
+import { condition, viewStops, viewCase, routeNote } from './v_profile.js';
 import { $, esc, many, num, when, icon, objRow, star, questInfo, traderName, avatar, ext, opt, badge, mateRow, agoTag, ago, dot, toast, STATUS } from './ui.js';
 
 const planOf = key => (D.live?.key === key && D.livePlan) || D.rank.find(r => r.key === key);
@@ -15,9 +15,9 @@ const shown = q => !q || !mpref('hide').includes(q.id);
 export const raidKey = () => (ui.map && D.rank.some(r => r.key === ui.map) && ui.map) || (S.prefs.autoMap !== 'off' && D.live && D.livePlan && D.live.key) || D.rank[0]?.key;
 const short = k => MAPS[k].name.replace(/^The /, '').replace(' of Tarkov', '');
 
-const inPhase = f => (story.list || []).filter(c => chapterPhase(c, story.list, per('story'), per('skip')) === f);
+const inPhase = f => { const way = routes(); return (story.list || []).filter(c => chapterPhase(c, story.list, per('story'), way) === f); };
 /** Story-Schritte, die gerade dran sind und auf dieser Karte spielen. */
-export const storyHere = key => inPhase('active').flatMap(c => activeSteps(c, per('story')[c.id], per('skip')[c.id]).steps.filter(s => s.maps.includes(key)).map(s => ({ c, s })));
+export const storyHere = key => inPhase('active').flatMap(c => activeSteps(c, per('story')[c.id], routes()[c.id]).steps.filter(s => s.maps.includes(key)).map(s => ({ c, s })));
 /** Orte dieser Karte, an denen sich ein noch nicht begonnenes Kapitel starten laesst. */
 export const startsHere = key => inPhase('start').flatMap(c => c.starts.filter(p => p.map === key).map((p, i) => ({ id: `sp:${c.id}:${i}`, kind: 'start', n: '✦', p: p.p, near: p.near, c, hint: p.hint, alts: [], areas: [], color: '', title: `Start of ${c.name}: ${p.hint}` })));
 /** Story-Orte dieser Karte; Ziele am selben Ort teilen sich eine Markierung. */
@@ -32,7 +32,7 @@ export function storySpots(key) {
   return out;
 }
 export const openSpot = (step, map) => { const s = step.spots.find(x => x.map === map), g = s && storySpots(map).find(o => o.steps.some(x => x.s === step)); ui.pop = g ? { id: g.id, n: g.n, p: g.p, map } : null; };
-const storyRow = ({ c, s }, hint, badge = '<span></span>', name = true) => `<label class="obj step"><input type="checkbox" data-a="story" data-c="${c.id}" data-s="${esc(s.key)}"><span class="t">${esc(s.text)}${s.opt ? ' <span class="dim">(optional)</span>' : ''}<span class="small dim block">${[name && c.name, hint].filter(Boolean).map(esc).join(' · ')}</span></span>${badge}</label>`;
+const storyRow = ({ c, s }, hint, badge = '<span></span>', name = true) => `<label class="obj step"><input type="checkbox" data-a="story" data-c="${c.id}" data-s="${esc(s.key)}"><span class="t">${esc(s.text)}${s.opt ? ' <span class="dim">(optional)</span>' : ''}<span class="small dim block">${[name && c.name, hint].filter(Boolean).map(esc).join(' · ')}</span>${routeNote(c, s)}</span>${badge}</label>`;
 
 /* ---------- Nummern ---------- */
 const SAME = 3.5; // Meter: Ziele einer Quest so nah beieinander teilen sich eine Nummer

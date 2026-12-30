@@ -238,7 +238,7 @@ export function parseStory(html, mapOf = () => null) {
       const c = own(li), full = clean(c.textContent);
       if (full) {
         const opt = /\(\s*optional\s*\)/i.test(full), text = clean(full.replace(/\(\s*optional\s*\)/i, ''));
-        let key = (group ? group.key + '/' : '') + slug(text); seen[key] = (seen[key] || 0) + 1; if (seen[key] > 1) key += '~' + seen[key];
+        let key = (group ? group.pre + '/' : '') + slug(text); seen[key] = (seen[key] || 0) + 1; if (seen[key] > 1) key += '~' + seen[key];
         const maps = [...new Set([...c.querySelectorAll('a')].map(a => mapOf(clean(a.getAttribute('title') || a.textContent))).filter(Boolean))];
         steps.push({ key, text, opt, depth, group: group?.key || null, maps });
       }
@@ -247,10 +247,10 @@ export function parseStory(html, mapOf = () => null) {
   };
   const scan = els => {
     for (const e of els) {
-      const t = clean(e.textContent), head = /^H[3-6]$/.test(e.tagName) || (['P', 'B'].includes(e.tagName) && /^(if |once )/i.test(t));
+      const t = clean(e.textContent), head = /^H[3-6]$/.test(e.tagName) || (['P', 'B'].includes(e.tagName) && /^((only )?if |once )/i.test(t));
       if (head && t) {
-        const own = /^if /i.test(t);
-        if (own) { if (lastKind !== 'if') cluster++; group = { key: 'g' + slug(t), text: t, cluster, choice: true }; groups.push(group); lastKind = 'if'; }
+        const own = /^(only )?if /i.test(t);
+        if (own) { if (lastKind !== 'if') cluster++; const pre = 'g' + slug(t), n = groups.filter(g => g.pre === pre).length; group = { key: pre + (n ? '~' + (n + 1) : ''), pre, text: t, cluster, choice: true }; /* dieselbe Bedingung steht in mehreren Enden */ groups.push(group); lastKind = 'if'; }
         else { group = null; lastKind = ''; }
       } else if (e.tagName === 'HR') { group = null; lastKind = ''; cluster++; }
       else if (e.tagName === 'UL' || e.tagName === 'OL') walk(e, 0);
@@ -266,8 +266,8 @@ export function parseEndings(html) {
   const root = new DOMParser().parseFromString(html, 'text/html');
   return [...root.querySelectorAll('h2 .mw-headline')].map(h => clean(h.textContent)).filter(t => !/guide|contents|trivia|see also|reference|gallery|patch/i.test(t));
 }
-/** Bedingter Abschnitt: yes (gilt), no (gilt nicht) oder open (noch nicht entschieden, zaehlt nicht mit). */
-export const branchState = (ch, marks, skip, key) => (skip[key] === 1 ? 'no' : skip[key] === 'y' || ch.steps.some(s => s.group === key && marks[s.key]) ? 'yes' : 'open');
+/** Bedingter Abschnitt: yes (gilt), no (gilt nicht) oder open (noch nicht entschieden, zaehlt nicht mit). skip: 1 und 'y' gewaehlt, 'dn' und 'dy' Vorgabe aus fastRoute. */
+export const branchState = (ch, marks, skip, key) => (skip[key] === 1 || skip[key] === 'dn' ? 'no' : skip[key] === 'y' || skip[key] === 'dy' || ch.steps.some(s => s.group === key && marks[s.key]) ? 'yes' : 'open');
 export function chapterState(ch, marks = {}, skip = {}) {
   const br = Object.fromEntries(ch.groups.map(g => [g.key, branchState(ch, marks, skip, g.key)])), undecided = Object.values(br).filter(x => x === 'open').length;
   const act = ch.steps.filter(s => !s.group || br[s.group] === 'yes'), must = act.filter(s => !s.opt), done = must.filter(s => marks[s.key]);
@@ -278,7 +278,7 @@ export function chapterState(ch, marks = {}, skip = {}) {
 export function chapterPhase(c, list, marks = {}, skips = {}) {
   const m = marks[c.id] || {}, full = x => !!x && chapterState(x, marks[x.id], skips[x.id]).complete, tour = marks.tour || {};
   if (full(c)) return 'done';
-  if (c.id === 'tour' || Object.keys(m).length || Object.keys(skips[c.id] || {}).length) return 'active';
+  if (c.id === 'tour' || Object.keys(m).length || Object.values(skips[c.id] || {}).some(v => v === 1 || v === 'y')) return 'active';
   if (c.id === 'falling-skies' && !tour._done && !tour['talk-to-mechanic']) return 'locked';
   if (c.id === 'the-ticket' && !full(list.find(x => x.id === 'falling-skies'))) return 'locked';
   return 'start';
@@ -338,7 +338,8 @@ export function storyStops(list, need, marks = {}, skips = {}, ignored = []) {
 }
 
 /** Wege in The Ticket, die davon abhaengen, ob Prapor den gepanzerten Koffer bekam. */
-const CASE = /armou?red case/i, given = c => c.groups.filter(g => CASE.test(g.text) && /\b(given|gave)\b/i.test(g.text)), kept = c => c.groups.filter(g => CASE.test(g.text) && /\bkept\b/i.test(g.text));
+const CASE = /armou?red case/i;
+export const given = c => c.groups.filter(g => CASE.test(g.text) && /\b(given|gave)\b/i.test(g.text)), kept = c => c.groups.filter(g => CASE.test(g.text) && /\bkept\b/i.test(g.text));
 /** Hinweis zum gepanzerten Koffer, nur wenn das naechste Prestige das Ticket verlangt: 'decide' ab dem Schritt, der ihn holt, bis Falling Skies fertig ist; 'ask', solange danach offen ist, wie die Entscheidung ausfiel. Sonst ''. */
 export function caseChoice(list, need, marks = {}, skips = {}) {
   const at = id => (list || []).find(x => x.id === id), c = at('falling-skies'), t = at('the-ticket'), want = need.find(x => x.id === 'the-ticket');

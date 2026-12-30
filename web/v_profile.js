@@ -1,7 +1,8 @@
 // Profil: Prestige, Durchlaeufe und Archiv, Fertigkeiten, Erfolge.
-import { S, D, ui, mode, per, edit, story, loadItems, eventsFor, logs, RUNKEYS, MODES } from './core.js';
+import { S, D, ui, mode, per, routes, edit, story, loadItems, eventsFor, logs, RUNKEYS, MODES } from './core.js';
 import * as P from './progress.js';
 import { MAPS } from './maps.js';
+import { gaveCase, routeStep } from './ticket.js';
 import { esc, num, many, day, when, dur, icon, seg, bar, opt, rewards, traderName, toast } from './ui.js';
 
 const vw = () => (S.view.prof = { tab: 'prestige', ach: 'open', find: '', ...S.view.prof });
@@ -18,7 +19,7 @@ export function condition(c) {
   if (c.type === 'skill') { const id = c.skill?.id || c.skill, lv = c.level ?? c.skillLevel ?? c.count, have = D.prof.skills[id] || 0; return { ok: have >= lv, text: `Skill ${D.M.skill(id)} ${lv}`, sub: `entered: ${have}` }; }
   if (c.type === 'hideoutStation') { const s = D.M.hideout.find(h => h.id === c.station), have = D.hideout[c.station]?.level || 0, lv = c.stationLevel; return { ok: have >= lv, text: `${s?.name || 'Station'} level ${lv}`, sub: `you: ${have}`, station: c.station }; }
   if (c.type === 'taskStatus') { const q = D.M.quests[c.task]; return { ok: q ? D.st[c.task].s === 'done' : null, text: `Complete the quest “${q?.name || 'unknown'}”`, quest: q?.id, sub: q && D.st[c.task].s !== 'done' && D.prof.level < q.level ? `from level ${q.level}` : '' }; }
-  if (c.type === 'story') { const last = c.need[c.need.length - 1], ch = (story.list || []).find(x => x.id === last.id); return !ch?.steps.length ? { ok: null, text: c.text, sub: 'check in game' } : { ok: P.storyDone(story.list, last, per('story'), per('skip')), text: c.text, chapter: last.id, sub: 'according to your ticks under “Story”' }; }
+  if (c.type === 'story') { const last = c.need[c.need.length - 1], ch = (story.list || []).find(x => x.id === last.id); return !ch?.steps.length ? { ok: null, text: c.text, sub: 'check in game' } : { ok: P.storyDone(story.list, last, per('story'), routes()), text: c.text, chapter: last.id, sub: 'according to your ticks under “Story”' }; }
   if (c.type === 'haveItem') { const v = per('prog')['prestige:' + c.id] || 0; return { ok: v >= c.count, text: `${num(c.count)}× ${D.M.item(c.items[0])}${c.foundInRaid ? ' (found in raid)' : ''}`, item: c }; }
   return { ok: null, text: 'Check a further condition in game' };
 }
@@ -31,16 +32,27 @@ export function viewStops() {
     <ul>${quests.map(x => row(`<button class="link" data-a="goto" data-q="${x.q.id}">${esc(x.q.name)}</button>`, x)).join('')}${tales.map(x => row(`<button class="link" data-a="chapter" data-c="${x.c.id}">Story: ${esc(x.c.name)}</button>`, x)).join('')}</ul>
     <p class="acts">${maps.map(k => `<button data-a="unignore" data-m="${k}">Stop ignoring ${name(k)}</button>`).join('')}</p></section>`;
 }
+/** Marke und Tipp an jedem Schritt, der auf dem schnellsten Weg durch The Ticket liegt. */
+export function routeNote(c, s) {
+  const x = routeStep(story.list, c, s, per('story'), routes()); if (!x) return '';
+  return `<span class="fast"><span class="tag warn">Fastest route${x.n ? `, step ${x.n} of ${x.total}` : ''}</span>${x.hint ? ` <span class="small">${esc(x.hint)}</span>` : ''}${x.next && !per('story')[c.id]?.[s.key] ? ` <span class="small dim">Then: ${esc(x.next.text)}</span>` : ''}</span>`;
+}
+/** Kasten im Kapitel The Ticket: welcher Weg geplant ist und wie man davon abweicht. */
+export function viewRoute(c) {
+  if (c.id !== 'the-ticket' || !c.steps.length) return ''; const way = routes(), gave = gaveCase(story.list, per('story'), way), r = c.groups.find(g => /^if you refuse/i.test(g.text));
+  if (!r || P.branchState(c, per('story')[c.id] || {}, way[c.id] || {}, r.key) !== 'yes') return '<p class="small dim">You chose another ending, so the fastest route (Survivor) is not shown.</p>';
+  return `<div class="fastbox"><b>Fastest route: ${gave ? '' : 'keep the armored case, '}refuse Mr. Kerman, Survivor ending</b><p class="small">${gave ? 'You gave the case to Prapor, so you first have to get it back through Lightkeeper. In return Prapor only wants 300 million roubles and sets no tasks.' : 'No Lightkeeper, no Bitcoin and no evidence hunt. In return Prapor wants 500 million roubles and three tasks within 72 hours.'} For another route, choose your ending at the top or change a condition under “All objectives”.</p>${P.chapterPhase(story.list.find(x => x.id === 'falling-skies'), story.list, per('story'), way) !== 'done' ? '' : `<p class="acts">${gave ? '<button data-a="casekept" data-v="1">I kept the case after all</button>' : '<button data-a="casekept">I gave the case to Prapor</button>'}</p>`}</div>`;
+}
 /** Grosser Hinweis vor der Entscheidung ueber den Koffer. Behalten spart den Umweg ueber den Leuchtturmwaerter; Prestige 6 verlangt danach noch ein Ende, und das wird dadurch teurer (Stand 12/2026, tarkovforge.com und timesaver.gg). */
 export function viewCase() {
   if (!D.caseAsk) return ''; const v = D.ctx.aim.v, whole = D.ctx.aim.story.some(x => x.id === 'the-ticket' && !x.until), ask = D.caseAsk === 'ask';
   const acts = '<p class="acts"><button class="go" data-a="casekept" data-v="1">I kept the case</button><button data-a="casekept">I gave it to Prapor</button></p>';
   const intel = D.M.hideout.find(h => h.key === 'intelligence-center'), mech = Object.values(D.M.trader).find(t => t.key === 'mechanic'), il = D.hideout[intel?.id]?.level || 0, ml = D.prof.traders[mech?.id] || 1;
   const prep = [il < 1 && 'Intelligence Center level 1', ml < 2 && `loyalty level 2 with Mechanic (you: ${ml})`].filter(Boolean), ready = prep.length ? `<p><b>Prepare now:</b> The Ticket also needs ${prep.join(' and ')}.</p>` : '';
-  if (ask) return `<section class="stops koffer" role="alert"><h2>What did you do with the armored case?</h2><p>Your answer decides which steps of The Ticket are planned for prestige ${v}.</p>${ready}${acts}</section>`;
+  if (ask) return `<section class="stops koffer" role="alert"><h2>What did you do with the armored case?</h2><p>Your answer decides which steps of The Ticket are planned for prestige ${v}. Until then the fastest route is planned, with the case kept.</p>${ready}${acts}</section>`;
   return `<section class="stops koffer" role="alert"><h2>${whole ? 'Armored case: keeping it is the shortest way' : 'Keep the armored case!'}</h2><p>Shortest way to the Ticket for prestige ${v}: <b>do not give the case to Prapor</b> at the end of Falling Skies. Open it yourself in the next chapter. You cannot undo this choice.</p>
     <ul><li><b>Keep it:</b> get the experimental signal jammer from The Lab, talk to Mechanic, unlock the case at the Workbench (level 1) and unpack it.</li><li><b>Give it to Prapor:</b> all of that too, but first you need access to Lightkeeper, 3 TerraGroup Blue Folders, and a yellow flare plus 15 kills on Interchange in one raid.</li></ul>
-    <p>Keeping it lowers your reputation with Prapor.${whole ? ` <b>Prestige ${v} needs the whole chapter:</b> after keeping the case, the Survivor ending costs 500 instead of 300 million roubles, and Prapor adds tasks for Survivor and Fallen. Choose your ending first.` : ''}</p>${ready}
+    <p>Keeping it lowers your reputation with Prapor.${whole ? ` <b>Prestige ${v} needs the whole chapter:</b> after keeping the case, the Survivor ending costs 500 instead of 300 million roubles, and Prapor adds tasks for Survivor and Fallen. It is still the fastest route and the default here.` : ''}</p>${ready}
     <p>Once you have decided in game, click here. This completes Falling Skies and plans the right steps of The Ticket:</p>${acts}</section>`;
 }
 function prestige() {

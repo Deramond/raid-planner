@@ -1,5 +1,5 @@
 // Uebersicht: Fortschritt, naechste Schritte, Aktivitaet, Teilen-Bild.
-import { S, D, logs, story, flags, mode, per, MODES } from './core.js';
+import { S, D, logs, story, flags, mode, per, routes, MODES } from './core.js';
 import * as P from './progress.js';
 import { MAPS } from './maps.js';
 import { WEB } from './api.js';
@@ -8,7 +8,7 @@ import { esc, num, many, when, bar, traderName, avatar, toast, STATUS } from './
 const share = set => { const l = [...set].filter(i => D.st[i].s !== 'hidden'); return [l.filter(i => D.st[i].s === 'done').length, l.length]; };
 export const questTotals = () => { const l = Object.values(D.M.quests).filter(q => !['hidden', 'failed'].includes(D.st[q.id].s)); return [l.filter(q => D.st[q.id].s === 'done').length, l.length]; };
 export const hideoutTotals = () => D.M.hideout.reduce(([a, b], s) => [a + D.hideout[s.id].level, b + s.max], [0, 0]);
-export const storyTotals = () => (story.list || []).reduce(([a, b], c) => { const x = P.chapterState(c, per('story')[c.id], per('skip')[c.id]); return [a + (x.complete ? 1 : 0), b + 1]; }, [0, 0]);
+export const storyTotals = () => (story.list || []).reduce(([a, b], c) => { const x = P.chapterState(c, per('story')[c.id], routes()[c.id]); return [a + (x.complete ? 1 : 0), b + 1]; }, [0, 0]);
 
 function tile(label, [v, max], tab, extra = '') {
   return `<button class="stat" data-a="tab" data-t="${tab}"><span class="dim">${label}</span><b>${num(v)}<span class="dim small"> / ${num(max)}</span></b>${bar(v, max, `${label}: ${v} of ${max}`)}<span class="small dim">${extra || (max ? Math.round(100 * v / max) + ' %' : '')}</span></button>`;
