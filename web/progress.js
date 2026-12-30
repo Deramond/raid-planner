@@ -60,6 +60,13 @@ export function mergeTimes(auto, manual) {
   return out.sort((a, b) => a - b);
 }
 
+/** Gym-Timer: t letztes Training, due naechste Erinnerung. Was vor dem letzten Prestige liegt, zaehlt nicht mehr, denn der neue Charakter hat keinen Muskelkater. */
+export const GYMLATER = 2 * 36e5;
+export function gymTimer(g, hours, prestiges) {
+  const p = Math.max(0, ...(prestiges || [])), t = g?.t > p ? g.t : 0, later = g?.later - GYMLATER > p ? g.later : 0;
+  return { t, due: Math.max(t && t + hours * 36e5, later) };
+}
+
 /* ---------- Level und Haendler ---------- */
 export function levelFromXp(xp, levels) {
   let sum = 0, lv = 1; for (const l of levels || []) { sum += l.exp; if (xp >= sum) lv = l.level; else break; } return lv;

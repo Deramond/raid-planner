@@ -180,6 +180,10 @@ const plan = (M, base, prog = {}, goal = 'unlock', pins = []) => { const st = L.
 {
   ok('Prestige zählt ab bekanntem Stand weiter', F.prestigeLevel({ v: 2, t: 10 }, [5, 11]).v === 3 && F.prestigeLevel(null, [1, 2, 3]).v === 3 && F.prestigeLevel({ v: 6, t: 0 }, [1]).v === 6);
   ok('Handeingabe und Log zählen Prestige nicht doppelt', F.mergeTimes([1e9], [1e9 + 5000, 2e9]).length === 2);
+  { const h = 36e5, T0 = 1e12, g = (x, p) => F.gymTimer(x, 24, p), due = (x, p) => g(x, p).due;
+    ok('Gym-Timer: Wartezeit nach dem Training', due({ t: T0 }, []) === T0 + 24 * h && due({ t: T0 }, [T0 - h]) === T0 + 24 * h && due(undefined, []) === 0);
+    ok('Gym-Timer: Prestige setzt ihn zurück', due({ t: T0 }, [T0 - 9 * h, T0 + h]) === 0 && g({ t: T0 }, [T0 + h]).t === 0 && due({ t: T0, later: T0 + 3 * h }, [T0 + 2 * h]) === 0);
+    ok('Gym-Timer: „Later“ nach dem Prestige gilt', due({ t: T0, later: T0 + 4 * h }, [T0 + h]) === T0 + 4 * h); }
   const lv = [1000, 3017, 4415].map((exp, i) => ({ level: i + 1, exp })); ok('Level aus Erfahrung', F.levelFromXp(999, lv) === 1 && F.levelFromXp(1000, lv) === 1 && F.levelFromXp(4017, lv) === 2 && F.levelFromXp(8432, lv) === 3);
   const tr = { tiers: [{ level: 1, requiredPlayerLevel: 1, requiredReputation: 0 }, { level: 2, requiredPlayerLevel: 15, requiredReputation: 0.2 }] }; ok('Händlerstufe', F.loyalty(tr, 15, 0.2) === 2 && F.loyalty(tr, 14, 1) === 1 && F.loyalty(tr, 20, 0.1) === 1);
   const s = [{ id: 'g', key: 'gen', max: 1, levels: [{ level: 1, items: [], stations: [], skills: [], traders: [] }] }, { id: 'w', key: 'werk', max: 1, levels: [{ level: 1, items: [{ id: 'i', item: 'x', n: 2 }], stations: [{ id: 'g', v: 1 }], skills: [], traders: [] }] }];

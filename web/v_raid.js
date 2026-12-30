@@ -1,10 +1,10 @@
 // Ansicht "Naechster Raid": Rangliste, Karte mit nummerierten Orten, Route, Packliste, Live-Position.
 import * as L from './logic.js';
-import { S, D, ui, per, mode, mpref, pref, edit, gymDue, save, story, squad, mateOf, teamList, elsewhere, nextRaid, btrNow, sawBtr, MAPPREFS } from './core.js';
+import { S, D, ui, per, mode, mpref, pref, edit, gymDue, gymTimer, save, story, squad, mateOf, teamList, elsewhere, nextRaid, btrNow, sawBtr, MAPPREFS } from './core.js';
 import { ROUTES } from './btrlive.js';
 import { MAPS } from './maps.js';
 import { mountMap, pinColor, PALETTES, typeName } from './mapview.js';
-import { chapterPhase, activeSteps, gameClock } from './progress.js';
+import { chapterPhase, activeSteps, gameClock, GYMLATER } from './progress.js';
 import * as G from './v_figs.js';
 import { finder } from './v_find.js';
 import { condition, viewStops, viewCase } from './v_profile.js';
@@ -175,7 +175,7 @@ function legend(p) {
 export const mapPrefs = () => Object.fromEntries(Object.keys(MAPPREFS).map(k => [k, mpref(k)]));
 
 function viewGym() {
-  if (!gymDue()) return ''; const t = S.gym[mode()]?.t;
+  if (!gymDue()) return ''; const { t } = gymTimer();
   return `<div class="gym" role="status"><p><b>Time for the gym!</b> <span>${t ? `Last workout ${when(t)}, the muscle pain should be gone.` : 'Train in your hideout if you have no muscle pain.'}</span></p><span class="nowrap"><button data-a="gym" title="Reminds you again in ${pref('gymHours')} hours, adjustable in the settings">I trained</button><button data-a="gymlater" title="Hides this reminder for 2 hours">Later</button></span></div>`;
 }
 
@@ -268,7 +268,7 @@ export function mount() {
 
 export const act = {
   ...G.act,
-  gym: (d, el, r) => { edit('Gym workout', [['gym', 't', Date.now()]], false); toast(`Workout noted, next reminder in ${pref('gymHours')} hours`, true); r('save'); }, gymlater: (d, el, r) => { per('gym').later = Date.now() + 72e5; r('save'); },
+  gym: (d, el, r) => { edit('Gym workout', [['gym', 't', Date.now()]], false); toast(`Workout noted, next reminder in ${pref('gymHours')} hours`, true); r('save'); }, gymlater: (d, el, r) => { per('gym').later = Date.now() + GYMLATER; r('save'); },
   rskip: (d, el, r) => { ui.map = raidKey(); nextRaid().skip[d.q] = Date.now(); ui.pop = null; r('calc'); }, rback: (d, el, r) => { const n = nextRaid(); if (d.q) delete n.skip[d.q]; else n.skip = {}; r('calc'); },
   side: (d, el, r) => { S.map.side = !mpref('side'); r('save'); }, starts: (d, el, r) => { S.map.start = !mpref('start'); r('save'); },
   sstart: (d, el, r) => { ui.map = d.m; S.map.start = true; const g = startsHere(d.m).find(x => (d.i ? x.id === d.i : x.c.id === d.c)); ui.pop = g ? { id: g.id, n: g.n, p: g.p, map: d.m } : null; r('tab', 'raid'); },

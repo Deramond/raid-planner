@@ -53,7 +53,8 @@ export const per = (k, d = {}) => (S[k][mode()] ??= d);
 export const nextRaid = () => { const n = per('next'); n.skip ??= {}; n.exit ??= {}; n.figs ??= {}; return n; };
 export const pref = k => S.prefs[k] ?? PREFS[k];
 /** Faellig, sobald der Muskelkater vom letzten Training vorbei ist. Das Spiel schreibt Training nicht in die Logs, daher zaehlt der eigene Klick. */
-export const gymDue = (now = Date.now()) => { const g = S.gym[mode()] || {}; return !!pref('gym') && !D.live && now >= Math.max((g.t || 0) + pref('gymHours') * 36e5, g.later || 0); };
+export const gymTimer = () => P.gymTimer(S.gym[mode()], +pref('gymHours'), D.prestigeTimes);
+export const gymDue = (now = Date.now()) => !!pref('gym') && !D.live && now >= gymTimer().due;
 export const mpref = k => S.map[k] ?? MAPPREFS[k];
 export const left = L.left;
 
