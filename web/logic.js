@@ -582,6 +582,13 @@ export function rankMaps(ctx, keys) {
   return keys.map(k => planRaid(ctx, k)).filter(Boolean).sort((a, b) => b.score - a.score);
 }
 
+/** Steht die beste Karte nur wegen der Story vorn? Rechnet die Rangliste ohne Story nach. Liefert { steps, instead: Karte, die sonst vorn laege, oder '' } oder null. */
+export function storyLead(ctx, keys, rank) {
+  const top = rank[0]; if (!top?.score || !top.story.length) return null;
+  const other = rankMaps({ ...ctx, story: null }, keys)[0], real = other.score > 0 && other.picks.length > 0;
+  return real && other.key === top.key ? null : { steps: top.story, instead: real ? other.key : '' };
+}
+
 /** Mehrere Raids vorausplanen: Ergebnis anwenden, Folgequests freischalten, neu bewerten. */
 export function planSeries(ctx, base, prof, goal, pins, keys, n) {
   const model = ctx.model;

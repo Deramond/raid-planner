@@ -223,6 +223,7 @@ export function compute() {
   const shot = [...shots.shots].reverse().find(s => raids.some(r => s.t >= r.load && (!r.end || s.t <= r.end) && !/factory|lab/.test(r.key || 'lab')));
   if (shot) { const o = P.clockOffset(shot.t, shot.v[7]); if (o !== null) (S.clock ??= {})[md] = o; }
   Object.assign(D, { storyNow: storyNow.now, crew, done, weights, clock: S.clock[md] ?? 3 * 36e5, base, inf, prof, run, runs, ev, st, values, raids, ctx, keys, unknown, live, me, trail, hiddenQ, blocked, stops, caseAsk, prestige, prestigeTimes: pt, calc, autoRep: auto, questSkills, hideout, prog, parts: per('parts'), kappa: M.kappaSet, lk: M.lkSet, rank: L.rankMaps(ctx, keys), series: null, needsAll: null });
+  D.storyLead = L.storyLead(ctx, keys, D.rank);
   // Laufender Raid: eigener Plan ab der letzten Position; Rangliste und Vorschau gelten weiter dem naechsten Raid.
   D.livePlan = live && M.info[live.key] ? L.planRaid({ ...ctx, live: true, me, mates: heavy.filter(m => m.map === live.key && (!live.srv || !m.srv || hash(live.srv) === m.srv)) }, live.key) : null;
 }
