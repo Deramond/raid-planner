@@ -98,6 +98,8 @@ export function offersOf(i, ctx) {
 export const cheapest = (offers, src, now) => offers.find(o => o.p && src[o.k] && (!now || o.ok)) || null;
 
 /* ---------- Automatik ---------- */
+/** Rechenwert fuer Teile ohne Preis (found): Bei gleichem Nutzen gewinnt das Kaufbare. Im angezeigten Preis steckt er nie. */
+const FOUND = 2e6, usableBox = b => b.price !== null || b.own > 0 || b.found;
 /** Farbvarianten zusammenfassen: gleiche Masse und Faecher, das guenstigste zaehlt. Eigene bleiben immer dabei. */
 export function variants(list) {
   const seen = new Map(), key = b => [b.k, b.w, b.h, b.grids.map(g => `${g.width}x${g.height}${accepts(g, { id: '', cats: GUNCATS }) ? '' : '!'}`).sort()].join();
@@ -105,25 +107,25 @@ export function variants(list) {
   return [...new Set(seen.values())];
 }
 /** opt: { boxes: [Teil + price, own, kg], items: [Teil], main?, bags, rigs, depth, budget, minFree, goal: 'space' | 'cheap' | 'light', tick? }.
- *  price null = nicht zu kaufen, dann nur so viele, wie man besitzt. Strahlsuche: Schritt fuer Schritt ein Behaelter mehr, die besten Staende ueberleben.
+ *  price null = nicht zu kaufen, dann nur so viele, wie man besitzt; mit found: true beliebig viele, sie zaehlen in s.found. Strahlsuche: Schritt fuer Schritt ein Behaelter mehr, die besten Staende ueberleben.
  *  best: je Hauptrucksack die beste Loesung; near: sonst der Stand, dem am wenigsten Platz fehlt. */
 async function beamSearch(opt) {
   const { items, bags, rigs, goal, tick = async () => true } = opt, need = items.reduce((s, t) => s + area(t), 0), depth = Math.min(opt.depth || 3, MAXDEPTH), budget = opt.budget || Infinity;
-  const usable = opt.boxes.filter(b => b.price !== null || b.own > 0).map(b => ({ ...b, cap: roomOf(b) })).filter(b => b.cap), pool = variants(usable);
+  const usable = opt.boxes.filter(usableBox).map(b => ({ ...b, cap: roomOf(b) })).filter(b => b.cap), pool = variants(usable);
   const mains = opt.main ? usable.filter(b => b.id === opt.main) : pool.filter(b => b.k === 'bag');
   const hold = (a, b) => { const g = b.grids.map(x => [Math.max(x.width, x.height), Math.min(x.width, x.height)]); return a.grids.every(x => g.some(([l, s]) => l >= Math.max(x.width, x.height) && s >= Math.min(x.width, x.height))); };
   // Ein Behaelter lohnt sich innen nur, wenn er mehr fasst, als er belegt, und kein anderer in allem besser ist.
-  const gain = b => b.cap - b.w * b.h, inner = pool.filter(b => gain(b) > 0 || (b.own && gain(b) === 0)), cost1 = b => b.price ?? 0;
-  const extra = inner.filter(b => b.own || !inner.some(o => o !== b && o.price !== null && o.k === b.k && o.w * o.h <= b.w * b.h && Math.max(o.w, o.h) <= Math.max(b.w, b.h) && gain(o) >= gain(b) && cost1(o) <= cost1(b) && o.kg <= b.kg && hold(b, o) && (gain(o) > gain(b) || cost1(o) < cost1(b) || o.id < b.id)));
+  const gain = b => b.cap - b.w * b.h, inner = pool.filter(b => gain(b) > 0 || (b.own && gain(b) === 0)), cost1 = b => b.price ?? (b.found ? FOUND : 0);
+  const extra = inner.filter(b => b.own || !inner.some(o => o !== b && (o.price !== null || o.found) && o.k === b.k && o.w * o.h <= b.w * b.h && Math.max(o.w, o.h) <= Math.max(b.w, b.h) && gain(o) >= gain(b) && cost1(o) <= cost1(b) && o.kg <= b.kg && hold(b, o) && (gain(o) > gain(b) || cost1(o) < cost1(b) || o.id < b.id)));
   const make = l => {
-    const n = {}; let cost = 0, kg = 0; for (const b of l) { n[b.id] = (n[b.id] || 0) + 1; kg += b.kg; if (n[b.id] > (b.own || 0)) { if (b.price === null) return null; cost += b.price; } }
+    const n = {}; let cost = 0, kg = 0, found = 0; for (const b of l) { n[b.id] = (n[b.id] || 0) + 1; kg += b.kg; if (n[b.id] > (b.own || 0)) { if (b.price !== null) cost += b.price; else if (b.found) found++; else return null; } }
     const room = l[0].cap + l.slice(1).reduce((s, b) => s + gain(b), 0) - need; if (cost > budget) return null;
-    return { l, cost, kg, free: room, key: l[0].id + '|' + l.slice(1).map(b => b.id).sort().join() };
+    return { l, cost, kg, found, free: room, key: l[0].id + '|' + l.slice(1).map(b => b.id).sort().join() };
   };
-  const value = s => (goal === 'space' ? s.free * 1e7 - s.cost : goal === 'light' ? -s.kg * 1e7 - s.cost : -s.cost * 100 + s.free), enough = s => s.free >= (opt.minFree || 0);
+  const total = s => s.cost + s.found * FOUND, value = s => (goal === 'space' ? s.free * 1e8 - total(s) : goal === 'light' ? -s.kg * 1e8 - total(s) : -total(s) * 100 + s.free), enough = s => s.free >= (opt.minFree || 0);
   const far = s => s.short + Math.max(0, (opt.minFree || 0) - s.free);
   // Reicht der Platz noch nicht, zaehlt auch, wie viel fehlt; sonst stuerben guenstige Anfaenge zu frueh.
-  const rank = s => value(s) - far(s) * (goal === 'space' ? 2e7 : goal === 'light' ? 1.5e6 : 3e5);
+  const rank = s => value(s) - far(s) * (goal === 'space' ? 2e8 : goal === 'light' ? 1.5e7 : 3e5);
   const best = new Map(); let beam = [], tested = 0, near = null;
   const test = async s => {
     const parts = [...s.l.slice(1).map((b, i) => ({ ...b, u: 'c' + i })), ...items]; s.main = { ...s.l[0], u: 'main' }; s.parts = parts; s.pack = pack(s.main, parts, { depth, tries: 100 }); tested++;
@@ -162,7 +164,7 @@ export async function search(opt) {
     opt.part?.({ list: sorted(), near }); return true;
   };
   if (!await pass(few)) return null;
-  const big = variants(opt.boxes.filter(b => b.k === 'bag' && (b.price !== null || b.own))).sort((a, b) => roomOf(b) - roomOf(a)).slice(0, 3).map(b => b.id), mains = () => (opt.main ? [opt.main] : [...new Set([...sorted().slice(0, 4).map(s => s.l[0].id), ...big])]);
+  const big = variants(opt.boxes.filter(b => b.k === 'bag' && usableBox(b))).sort((a, b) => roomOf(b) - roomOf(a)).slice(0, 3).map(b => b.id), mains = () => (opt.main ? [opt.main] : [...new Set([...sorted().slice(0, 4).map(s => s.l[0].id), ...big])]);
   if (!opt.main) for (const main of mains()) if (!await pass({ ...few, main })) return null;
   if (more) for (const main of mains()) { if (over()) break; const s = best.get(main); if (!await pass({ main, over, seed: s && s.l })) return null; }
   return { list: sorted(), near };

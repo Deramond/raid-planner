@@ -4,7 +4,7 @@ import { GUNCATS, MAXDEPTH, pack, spare, canPut, roomOf, offersOf, cheapest, sea
 import { GUN } from './mapview.js';
 import { $, esc, num, many, icon, seg, opt, ext, traderName, toast } from './ui.js';
 
-const DEF = { tab: 'auto', items: [], main: '', bags: 3, rigs: 3, depth: 3, budget: 0, minFree: 0, goal: 'space', trader: true, flea: true, barter: true, now: false, own: {}, ban: [], man: { main: '', list: [], fix: {} }, kind: 'bag', get: 'all', sort: 'cap', find: '' };
+const DEF = { tab: 'auto', items: [], main: '', bags: 3, rigs: 3, depth: 3, budget: 0, minFree: 0, goal: 'space', trader: true, flea: true, barter: true, any: false, now: false, own: {}, ban: [], man: { main: '', list: [], fix: {} }, kind: 'bag', get: 'all', sort: 'cap', find: '' };
 /** Anzahlen mit Knopf "Unlimited"; gespeichert als 'all', denn JSON kennt kein Infinity. */
 const COUNTS = ['bags', 'rigs', 'depth'], count = x => (x === 'all' ? Infinity : x);
 const v = () => {
@@ -38,18 +38,18 @@ function item(t, at, letter, hand) {
   return `<button class="bitem ${t.k}${sel === t.u && hand ? ' sel' : ''}" ${hand ? `data-a="bsel" data-bag="${t.u}"` : 'data-a="bnone" tabindex="-1"'} style="left:calc(${at[2]} * var(--c));top:calc(${at[3]} * var(--c));width:calc(${w} * var(--c));height:calc(${h} * var(--c))" title="${esc(t.name)}, ${size(t.w, t.h)}">${img ? `<img alt="" loading="lazy" draggable="false" class="${r ? 'rot' : ''}" style="${b}" src="https://assets.tarkov.dev/${encodeURIComponent(img)}-grid-image.webp">` : t.k === 'gun' ? `<i class="bgun">${GUN}</i>` : ''}${letter ? `<b class="blet">${letter}</b>` : ''}<span>${esc(t.short || t.name)}${t.grids ? '' : ` ${size(t.w, t.h)}`}</span></button>`;
 }
 function layout(main, parts, p, hand) {
-  const inside = parts.filter(t => t.grids && p.at[t.u]), all = [main], add = u => inside.filter(t => p.at[t.u][0] === u).forEach(t => { all.push(t); add(t.u); }); add(main.u);
+  const gone = lost([main, ...parts.filter(t => t.grids)]).map(b => b.id), inside = parts.filter(t => t.grids && p.at[t.u]), all = [main], add = u => inside.filter(t => p.at[t.u][0] === u).forEach(t => { all.push(t); add(t.u); }); add(main.u);
   const name = Object.fromEntries(all.map((t, i) => [t.u, LETTER(i)]));
   return `<div class="bagview${hand ? ' hand' : ''}">${all.map(t => {
     const g = p.grids[t.u], used = g.reduce((s, x) => s + x.rows.reduce((a, r) => { for (; r; r &= r - 1) a++; return a; }, 0), 0), at = p.at[t.u], own1 = parts.filter(x => p.at[x.u]?.[0] === t.u);
-    return `<section class="bbox ${t === main ? 'main' : t.k}"><header><b class="blet">${name[t.u]}</b><div><h3>${esc(t.name)}</h3><p class="small dim">${t === main ? 'Main backpack, worn' : `${t.k === 'bag' ? 'Backpack' : 'Rig'} inside <b class="blet mini">${name[at[0]]}</b>, takes ${size(t.w, t.h)}`} · ${used} of ${t.cap} slots used</p></div></header>
+    return `<section class="bbox ${t === main ? 'main' : t.k}"><header><b class="blet">${name[t.u]}</b><div><h3>${esc(t.name)}</h3><p class="small dim">${t === main ? 'Main backpack, worn' : `${t.k === 'bag' ? 'Backpack' : 'Rig'} inside <b class="blet mini">${name[at[0]]}</b>, takes ${size(t.w, t.h)}`} · ${used} of ${t.cap} slots used${gone.includes(t.id) ? ' <span class="tag bad">Cannot be bought</span>' : ''}</p></div></header>
       <div class="bgrids">${g.map((x, n) => `<div class="bgrid${x.any ? '' : ' only'}" data-c="${t.u}" data-g="${n}" ${x.any ? '' : 'title="Special pocket: not for weapons"'} style="width:calc(${x.w} * var(--c));height:calc(${x.h} * var(--c))">${own1.filter(o => p.at[o.u][1] === n).map(o => item(o, p.at[o.u], name[o.u], hand)).join('')}</div>`).join('')}</div></section>`;
   }).join('')}</div>`;
 }
 const legend = '<p class="small dim blegend"><span><i class="gun"></i>Weapon</span><span><i class="rig"></i>Rig</span><span><i class="bag"></i>Backpack</span><span><i class="free"></i>Reserved space</span><span>The letter on a rig or backpack leads to its own box with the contents.</span></p>';
-function facts(main, parts, p, cost) {
+function facts(main, parts, p, price) {
   const s = spare(p), inner = parts.filter(t => t.grids && p.at[t.u]), kg = [main, ...inner].reduce((a, t) => a + t.kg, 0), gain = inner.reduce((a, t) => a + roomOf(t) - t.w * t.h, 0);
-  return `<p class="facts bfacts"><span><b>${s.free}</b> free slots</span><span><b>${s.free ? size(...s.block) : '–'}</b> largest free block</span><span><b>+${gain}</b> slots by nesting</span>${cost === null ? '' : `<span><b>${rub(cost)}</b></span>`}<span><b>${kg.toFixed(1)} kg</b> empty bags and rigs</span></p>`;
+  return `<p class="facts bfacts"><span><b>${s.free}</b> free slots</span><span><b>${s.free ? size(...s.block) : '–'}</b> largest free block</span><span><b>+${gain}</b> slots by nesting</span><span><b>${price}</b></span><span><b>${kg.toFixed(1)} kg</b> empty bags and rigs</span></p>`;
 }
 
 /* ---------- Bezugsquellen ---------- */
@@ -58,17 +58,23 @@ const offer = o => {
   return `<span class="tag ${o.ok ? 'ok' : ''}" title="${esc(o.k === 'barter' ? 'Barter for ' + o.need.map(n => `${n.count}× ${D.M.item(n.item)}`).join(', ') : o.ok ? 'You can buy this now' : 'Not available to you yet')}">${esc(t)}</span>`;
 };
 const none = '<span class="tag bad">Cannot be bought, only found in raid or as a reward</span>', offers = b => b.offers.map(offer).join(' ') || none;
+/** Erlaubte Quellen. "All sources" nimmt auch, was es nirgends zu kaufen gibt. */
+const srcOf = f => (f.any ? { trader: true, flea: true, barter: true } : { trader: f.trader, flea: f.flea, barter: f.barter }), nowOf = f => f.now && !f.any;
+const cost = s => `${rub(s.cost)}${s.found ? ` + ${s.found} without a price` : ''}`;
+/** Teile, die es nirgends gibt und die man auch nicht besitzt. */
+const lost = l => [...new Map(l.map(b => [b.id, b])).values()].filter(b => !b.offers.length && l.filter(x => x.id === b.id).length > (own()[b.id] || 0));
 /** Einkaufsliste: vorhandene Stuecke zuerst, der Rest zum guenstigsten erlaubten Preis. */
 function shopping(l, f, hand) {
-  const n = {}; for (const b of l) n[b.id] = (n[b.id] || 0) + 1; let sum = 0, open = 0;
-  const rows = Object.entries(n).map(([id, c]) => { const b = box(id), have = Math.min(c, own()[id] || 0), o = cheapest(b.offers, hand ? { trader: 1, flea: 1, barter: 1 } : f, !hand && f.now); if (c > have) o ? sum += o.p * (c - have) : open++; return `<div class="item need bshop"><b>${c}×</b>${icon(id)}<div>${esc(b.name)}<div>${have ? `<span class="tag ok">You own ${have}</span> ` : ''}${c > have ? (o ? offer(o) : none) : ''}</div></div></div>`; }).join('');
-  return { sum, open, html: `<h2>What you need</h2><div class="packlist">${rows}</div>` };
+  const n = {}; for (const b of l) n[b.id] = (n[b.id] || 0) + 1; let sum = 0, open = 0; const gone = [], odd = [];
+  const rows = Object.entries(n).map(([id, c]) => { const b = box(id), have = Math.min(c, own()[id] || 0), o = cheapest(b.offers, hand ? srcOf({ any: true }) : srcOf(f), !hand && nowOf(f)); if (c > have) { if (o) sum += o.p * (c - have); else { open += c - have; (b.offers.length ? odd : gone).push(`${c - have > 1 ? `${c - have}× ` : ''}${b.name}`); } } return `<div class="item need bshop"><b>${c}×</b>${icon(id)}<div>${esc(b.name)}<div>${have ? `<span class="tag ok">You own ${have}</span> ` : ''}${c > have ? (o ? offer(o) : offers(b)) : ''}</div></div></div>`; }).join('');
+  const list = l => l.map(x => `<b>${esc(x)}</b>`).join(', '), warn = (gone.length ? `<p>Cannot be bought: ${list(gone)}. Only found in raid or as a reward.</p>` : '') + (odd.length ? `<p>Only by barter, value unknown: ${list(odd)}.</p>` : '');
+  return { sum, open, html: `<h2>What you need</h2>${warn ? `<div class="nobuy">${warn}</div>` : ''}<div class="packlist">${rows}</div>` };
 }
 
 /* ---------- Eingaben ---------- */
 const nr = (k, x, min, max, label, wide) => `<label>${label} <input type="number" class="n ${wide ? 'wide' : ''}" min="${min}" max="${max}" data-a="bnum" data-k="${k}" value="${x || (min ? min : wide ? '' : 0)}" ${wide ? 'placeholder="any"' : ''}></label>`;
 const free = (k, x, label, title) => { const all = x === 'all'; return `<label>${label} <span class="nowrap"><input type="number" class="n" min="${LIMITS[k][0]}" max="${LIMITS[k][1]}" data-a="bnum" data-k="${k}" value="${all ? '' : x}" ${all ? 'placeholder="∞"' : ''}> <button data-a="bfree" data-k="${k}" class="${all ? 'on' : ''}" aria-pressed="${all}" title="${title}">Unlimited</button></span></label>`; };
-const chk = (k, on, t) => `<label><input type="checkbox" data-a="bchk" data-k="${k}" ${on ? 'checked' : ''}> ${t}</label>`;
+const chk = (k, on, t, off) => `<label class="${off ? 'dim' : ''}"><input type="checkbox" data-a="bchk" data-k="${k}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}> ${t}</label>`;
 const names = l => `<datalist id="baglist">${l.map(i => `<option value="${esc(i.name)}">`).join('')}</datalist>`;
 const quick = `<div class="acts">${SIZES.map(([n, w, h], i) => `<button data-a="badd" data-i="${i}">+ ${n} <span class="dim">${size(w, h)}</span></button>`).join('')}<button data-a="badd" data-i="free" title="Keeps an area empty for loot">+ Reserved space <span class="dim">2×2</span></button></div>`;
 const adder = (hint, l) => `<input type="search" id="bagfind" data-a="bfind" list="baglist" placeholder="${hint}" aria-label="${hint}" value="${esc(find)}" autocomplete="off">${names(l)}`;
@@ -80,11 +86,11 @@ function auto(f) {
     <div class="panel"><h2>Conditions</h2><div class="bset"><label>Goal ${seg('bgoal', f.goal, [['space', 'Most free space'], ['cheap', 'Cheapest'], ['light', 'Lightest']])}</label>
       <label>Main backpack <select data-a="bset" data-k="main">${opt('', 'Best one', f.main)}${mains.map(b => opt(b.id, `${b.name} (${b.cap})`, f.main)).join('')}</select></label>
       ${free('bags', f.bags, 'Extra backpacks, up to', 'As many as fit')}${free('rigs', f.rigs, 'Extra rigs, up to', 'As many as fit')}${free('depth', f.depth, 'Nested inside each other, up to', `As deep as is safe: ${MAXDEPTH} containers. The game deletes things nested seven deep or more.`)}${nr('minFree', f.minFree, 0, 99, 'Free slots left, at least')}${nr('budget', f.budget, 0, 99999999, 'Budget in ₽ for bags and rigs', true)}
-      <div class="filters">${chk('trader', f.trader, 'Traders')}${chk('flea', f.flea, 'Flea market')}${chk('barter', f.barter, 'Barters')}${chk('now', f.now, 'Only what I can buy now')}</div>
-      <p class="small dim">Bags you cannot buy are only used if you enter how many you own under “All backpacks and rigs”. ${Object.keys(own()).length ? `Entered: ${many(Object.values(own()).reduce((a, b) => a + b, 0), 'piece', 'pieces')}.` : ''}</p></div></div></div><div id="bagout">${result(f)}</div>`;
+      <div class="filters">${chk('any', f.any, 'All sources')}${chk('trader', f.any || f.trader, 'Traders', f.any)}${chk('flea', f.any || f.flea, 'Flea market', f.any)}${chk('barter', f.any || f.barter, 'Barters', f.any)}${chk('now', nowOf(f), 'Only what I can buy now', f.any)}</div>
+      <p class="small dim">${f.any ? 'Also uses backpacks and rigs you cannot buy. The result names them, and the budget does not count them.' : 'Backpacks and rigs you cannot buy are only used with “All sources” or if you enter how many you own under “All backpacks and rigs”.'} ${Object.keys(own()).length ? `Entered: ${many(Object.values(own()).reduce((a, b) => a + b, 0), 'piece', 'pieces')}.` : ''}</p></div></div></div><div id="bagout">${result(f)}</div>`;
 }
 /** Alles, wovon das Ergebnis abhaengt. */
-const sign = f => JSON.stringify([f.items, f.main, f.bags, f.rigs, f.depth, f.budget, f.minFree, f.goal, f.trader, f.flea, f.barter, f.now, own(), f.ban, memo.key]);
+const sign = f => JSON.stringify([f.items, f.main, f.bags, f.rigs, f.depth, f.budget, f.minFree, f.goal, srcOf(f), f.any, nowOf(f), own(), f.ban, memo.key]);
 function result(f) {
   const id = sign(f); if (res?.id !== id) { run(f, id); }
   const wait = '<p class="small dim" id="bagwait">Trying combinations …</p>'; if (!res.done && !res.list.length) return wait.replace('small dim', 'loading'); if (res.failed) return '<p class="empty">The calculation failed. Please change a condition to try again.</p>';
@@ -94,15 +100,15 @@ function result(f) {
     return `<div class="panel stops"><h2>Not everything fits</h2><p>${miss.length ? `No allowed combination holds it all. In the closest one this stays behind: ${miss.map(t => `${esc(t.name)} (${size(t.w, t.h)})`).join(', ')}.` : 'Everything fits, but fewer slots stay free than you asked for.'} Allow more extra backpacks, a higher budget or more sources.</p></div>${plan(s, f)}`;
   }
   const cur = Math.max(0, l.findIndex(s => s.l[0].id === pick));
-  return `<h2 class="btop">Best setups</h2>${res.done ? '' : wait}<div class="baglist">${l.map((s, i) => `<button data-a="bpick" data-i="${s.l[0].id}" class="${i === cur ? 'on' : ''}" aria-pressed="${i === cur}">${icon(s.l[0].id)}<span><b>${esc(s.l[0].name)}</b><span class="small dim block">${s.l.length > 1 ? `with ${s.l.slice(1).map(b => esc(b.short || b.name)).join(', ')}` : 'nothing nested'}</span><span class="small block">${s.free} free · ${rub(s.cost)} · ${s.kg.toFixed(1)} kg</span></span></button>`).join('')}</div>${plan(l[cur], f)}`;
+  return `<h2 class="btop">Best setups</h2>${res.done ? '' : wait}<div class="baglist">${l.map((s, i) => `<button data-a="bpick" data-i="${s.l[0].id}" class="${i === cur ? 'on' : ''}" aria-pressed="${i === cur}">${icon(s.l[0].id)}<span><b>${esc(s.l[0].name)}</b><span class="small dim block">${s.l.length > 1 ? `with ${s.l.slice(1).map(b => esc(b.short || b.name)).join(', ')}` : 'nothing nested'}</span><span class="small block">${s.free} free · ${rub(s.cost)} · ${s.kg.toFixed(1)} kg</span>${lost(s.l).length ? `<span class="tag bad">Not for sale: ${lost(s.l).map(b => esc(b.short || b.name)).join(', ')}</span>` : ''}</span></button>`).join('')}</div>${plan(l[cur], f)}`;
 }
 function plan(s, f) {
   const shop = shopping(s.l, f);
-  return `<div class="panel"><div class="chead"><h2>Layout</h2><button data-a="bedit">Edit by hand</button></div>${facts(s.main, s.parts, s.pack, s.cost)}${layout(s.main, s.parts, s.pack)}${legend}</div><div class="panel">${shop.html}</div>`;
+  return `<div class="panel"><div class="chead"><h2>Layout</h2><button data-a="bedit">Edit by hand</button></div>${facts(s.main, s.parts, s.pack, cost(s))}${layout(s.main, s.parts, s.pack)}${legend}</div><div class="panel">${shop.html}</div>`;
 }
 async function run(f, id) {
-  const my = ++turn; res = { id, done: false, list: [] }; pick = ''; const src = { trader: f.trader, flea: f.flea, barter: f.barter };
-  const list = boxes().filter(b => !f.ban.includes(b.id)).map(b => ({ ...b, price: cheapest(b.offers, src, f.now)?.p ?? null, own: own()[b.id] || 0 })); let last = performance.now(), n = 0;
+  const my = ++turn; res = { id, done: false, list: [] }; pick = ''; const src = srcOf(f);
+  const list = boxes().filter(b => !f.ban.includes(b.id)).map(b => ({ ...b, price: cheapest(b.offers, src, nowOf(f))?.p ?? null, found: f.any, own: own()[b.id] || 0 })); let last = performance.now(), n = 0;
   // Zwischendurch Luft lassen, damit die Seite bedienbar bleibt; eine neue Eingabe bricht die alte Rechnung ab.
   const tick = async () => { n++; if (performance.now() - last > 14) { await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); last = performance.now(); const w = $('#bagwait'); if (w) w.textContent = `Trying combinations … ${num(n)}`; } return my === turn; };
   await new Promise(r => setTimeout(r, 150)); if (my !== turn) return;
@@ -122,7 +128,7 @@ function hand(f) {
   return `${head}${quick}<div class="filters bfind">${adder('Add a weapon, rig or backpack by name', things)}<button data-a="btidy">Arrange automatically</button><button data-a="bclear">Remove all</button></div>
     <p class="small dim">Drag things to where you want them, also into another box. Press R while dragging to turn them, or select one and use the buttons.</p></div>
     ${miss.length ? `<div class="panel stops"><h2>Does not fit</h2><div class="bagview hand"><div class="btray">${miss.map(t => `<div class="bslot" style="width:calc(${t.w} * var(--c));height:calc(${t.h} * var(--c))">${item(t, [0, 0, 0, 0, 0], '', true)}</div>`).join('')}</div></div></div>` : ''}
-    <div class="panel">${facts(main, parts, p, shop.open ? null : shop.sum)}<div class="acts bact">${s ? `<b>${esc(s.name)}</b><button data-a="bturn">Turn</button>${s.k === 'gun' || s.k === 'free' ? `<span class="nowrap"><input type="number" class="n" min="1" max="10" data-a="bedge" data-k="w" value="${s.w}" aria-label="Width"> × <input type="number" class="n" min="1" max="10" data-a="bedge" data-k="h" value="${s.h}" aria-label="Height"></span>` : ''}<button data-a="bdrop">Remove</button>` : '<span class="dim">Nothing selected</span>'}</div>${layout(main, parts, p, true)}${legend}</div><div class="panel">${shop.html}</div>`;
+    <div class="panel">${facts(main, parts, p, cost({ cost: shop.sum, found: shop.open }))}<div class="acts bact">${s ? `<b>${esc(s.name)}</b><button data-a="bturn">Turn</button>${s.k === 'gun' || s.k === 'free' ? `<span class="nowrap"><input type="number" class="n" min="1" max="10" data-a="bedge" data-k="w" value="${s.w}" aria-label="Width"> × <input type="number" class="n" min="1" max="10" data-a="bedge" data-k="h" value="${s.h}" aria-label="Height"></span>` : ''}<button data-a="bdrop">Remove</button>` : '<span class="dim">Nothing selected</span>'}</div>${layout(main, parts, p, true)}${legend}</div><div class="panel">${shop.html}</div>`;
 }
 /** Aktuelle Lage festhalten, damit beim Verschieben eines Teils alles andere liegen bleibt. */
 const freeze = () => { v().man.fix = { ...now.p.at }; };
