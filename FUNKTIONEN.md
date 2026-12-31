@@ -33,7 +33,7 @@ Stand: 25.12.2026. Grundlage waren die Seiten, Menüs und Einstellungen von Tark
 | Quest-Menü | Seitenleiste neben der Karte ein- und ausklappbar | Next raid |
 | Gegenstände | Bedarf aus Quests und Hideout, Buchen auf den dringendsten Bedarf, Behalten oder Verkaufen, Preise bei Händlern, Herstellung, Tausch | Gegenstände |
 | Hideout | Stufen, Teile, Voraussetzungen, Herstellungen, Startstufen je Spielversion | Hideout |
-| Hideout-Planung | Unter „Plan an upgrade“ Zielstation und Stufe wählen: alle dafür nötigen Ausbauten in Baureihenfolge, die Items, die im Raid gefunden sein müssen, und getrennt die kaufbaren. Gebaute Stufen und gebuchte Teile zählen nicht mehr mit (`hideoutPlan` in `web/progress.js`, `viewPlan` in `web/v_world.js`) | Hideout |
+| Hideout-Planung | Unter „Plan an upgrade“ eine oder mehrere Zielstationen mit Stufe wählen, gemeinsame Voraussetzungen zählen einmal: alle dafür nötigen Ausbauten in Baureihenfolge, die Items, die im Raid gefunden sein müssen, und getrennt die kaufbaren. Gebaute Stufen und gebuchte Teile zählen nicht mehr mit (`hideoutPlan` in `web/progress.js`, `viewPlan` in `web/v_world.js`) | Hideout |
 | Händler | Stufe und Ansehen berechnet, von Hand korrigierbar | Händler |
 | Prestige | Aus den Logs erkannt; Bedingungen, Belohnungen, Mitnahme-Fläche | Profil |
 | Archiv | Eingaben werden bei Prestige und Neustart archiviert und lassen sich zurückholen; Durchläufe im Vergleich | Profil |

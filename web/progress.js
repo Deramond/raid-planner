@@ -121,8 +121,8 @@ export function hideoutState(stations, saved, parts, prof, opt = {}) {
   return out;
 }
 
-/** Alle offenen Ausbauten bis zur Zielstufe, in baubarer Reihenfolge. state: Ergebnis von hideoutState. */
-export function hideoutPlan(stations, state, id, level, prof = {}, opt = {}) {
+/** Alle offenen Ausbauten fuer die Ziele [{ id, v }], jeder nur einmal, in baubarer Reihenfolge. state: Ergebnis von hideoutState. */
+export function hideoutPlan(stations, state, goals, prof = {}, opt = {}) {
   const by = Object.fromEntries(stations.map(s => [s.id, s])), seen = new Set(), steps = [];
   const visit = (sid, v) => {
     const s = by[sid]; if (!s) return;
@@ -132,7 +132,7 @@ export function hideoutPlan(stations, state, id, level, prof = {}, opt = {}) {
       steps.push({ s, l, why: [...(opt.skills === false ? [] : openSkills(l, prof)), ...(opt.traders === false ? [] : openTraders(l, prof))] });
     }
   };
-  visit(id, level); return steps;
+  for (const g of goals) visit(g.id, g.v); return steps;
 }
 
 /* ---------- Gegenstaende ---------- */

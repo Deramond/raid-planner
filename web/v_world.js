@@ -74,19 +74,23 @@ const vw = () => (S.view.hide ??= { f: 'open' });
 const HEAD = () => `<h1>Hideout</h1><p class="small dim" style="margin:6px 0 12px">Upgrades are not in the logs. Set your levels once, after that it is one click per upgrade.</p>
   <div class="filters">${seg('hmode', vw().tab || 'list', [['list', 'Stations'], ['plan', 'Plan an upgrade']])}</div>`;
 const reqName = w => (w.k === 'station' ? `${D.M.hideout.find(h => h.id === w.id)?.name} level ${w.v}` : w.k === 'skill' ? `${D.M.skill(w.id)} ${w.v} (you: ${D.prof.skills[w.id] || 0})` : `${traderName(w.id)} ${w.v}`);
-/** Planung fuer eine Zielstation: was vorher gebaut werden muss und welche Teile das kostet. */
+/** Gewaehlte Ziele [{ id, v }]; frueher gab es nur eines (plan). */
+const goals = () => { const h = vw(); if (!h.goals) { h.goals = h.plan ? [h.plan] : []; delete h.plan; } return h.goals; };
+const addGoal = id => { if (D.hideout[id] && !goals().some(g => g.id === id)) goals().push({ id, v: D.hideout[id].level + 1 }); };
+/** Planung fuer eine oder mehrere Zielstationen: was vorher gebaut werden muss und welche Teile alles zusammen kostet. */
 function viewPlan() {
-  const { id, v } = vw().plan || {}, L = D.M.hideout, goal = L.find(s => s.id === id), cur = goal && D.hideout[id].level;
-  const pick = `<div class="filters"><label>Station <select data-a="hgoal">${opt('', 'Choose a station', id || '')}${L.filter(s => s.id === id || D.hideout[s.id].s !== 'maxed').map(s => opt(s.id, s.name, id || '')).join('')}</select></label>${goal ? `<label>up to level <select data-a="hgoallv">${goal.levels.filter(l => l.level === v || l.level > cur).map(l => opt(String(l.level), String(l.level), String(v))).join('')}</select></label>` : ''}</div>`;
-  if (!goal) return `${HEAD()}${pick}<p class="empty">Choose the station you want. You then see every upgrade it needs first and all items for them.</p>`;
-  const steps = P.hideoutPlan(L, D.hideout, id, v, D.prof, { skills: pref('hSkills'), traders: pref('hTraders') });
-  if (!steps.length) return `${HEAD()}${pick}<p class="empty">${esc(goal.name)} level ${v} is built.</p>`;
-  const needs = steps.flatMap(x => x.l.items.map(i => P.partNeed(x.s, x.l, i, D.hideout[x.s.id].level, D.parts))), before = steps.filter(x => x.s.id !== id).length;
+  const L = D.M.hideout, G = goals().map(g => ({ ...g, s: L.find(s => s.id === g.id) })).filter(g => g.s), free = L.filter(s => D.hideout[s.id].s !== 'maxed' && !G.some(g => g.id === s.id));
+  const pick = `<div class="hgoals">${G.map(({ id, v, s }) => { const cur = D.hideout[id].level; return `<div class="hgoal"><b>${esc(s.name)}</b>${cur >= v ? '<span class="tag ok">Built</span>' : ''}<label>level <select data-a="hgoallv" data-id="${id}" aria-label="Target level of ${esc(s.name)}">${s.levels.filter(l => l.level === v || l.level > cur).map(l => opt(String(l.level), String(l.level), String(v))).join('')}</select></label><button data-a="hgoaldel" data-id="${id}" aria-label="Remove ${esc(s.name)}" title="Remove">×</button></div>`; }).join('')}
+    ${free.length ? `<select data-a="hgoal" aria-label="Add a station">${opt('', G.length ? '+ Add another station' : 'Choose a station', '')}${free.map(s => opt(s.id, s.name, '')).join('')}</select>` : ''}${G.length > 1 ? '<button class="link small" data-a="hgoalclear">Remove all</button>' : ''}</div>`;
+  if (!G.length) return `${HEAD()}${pick}<p class="empty">Choose one or more stations. You then see every upgrade they need first and all items for them added up.</p>`;
+  const steps = P.hideoutPlan(L, D.hideout, G, D.prof, { skills: pref('hSkills'), traders: pref('hTraders') });
+  if (!steps.length) return `${HEAD()}${pick}<p class="empty">Everything you selected is built.</p>`;
+  const needs = steps.flatMap(x => x.l.items.map(i => P.partNeed(x.s, x.l, i, D.hideout[x.s.id].level, D.parts))), before = steps.filter(x => !G.some(g => g.id === x.s.id)).length;
   const list = fir => P.groupNeeds(needs.filter(n => n.fir === fir)).sort((a, b) => (a.have >= a.n) - (b.have >= b.n) || D.M.item(a.items[0]).localeCompare(D.M.item(b.items[0]), 'en')), fir = list(true), any = list(false), left = l => l.filter(e => e.have < e.n).length, sum = (l, k) => l.reduce((n, e) => n + e[k], 0);
   // Stufe und Faehigkeit je Name nur einmal, mit dem hoechsten Wert.
   const extra = Object.values(steps.flatMap(x => x.why).reduce((m, w) => { if (!(m[w.id]?.v >= w.v)) m[w.id] = w; return m; }, {}));
   return `${HEAD()}${pick}
-  <section class="panel hplan"><h2>${esc(goal.name)} level ${v}</h2><p>${before ? `${many(before, 'upgrade', 'upgrades')} of other stations needed first` : 'No other station needed first'}, ${many(steps.length, 'upgrade', 'upgrades')} in total. Build time one after another: ${dur(steps.reduce((n, x) => n + (x.l.time || 0), 0))}.</p>${extra.length ? `<p class="small">Also required: ${extra.map(w => esc(reqName(w))).join('; ')}</p>` : ''}</section>
+  <section class="panel hplan"><h2>${G.map(g => `${esc(g.s.name)} level ${g.v}`).join(', ')}</h2><p>${before ? `${many(before, 'upgrade', 'upgrades')} of other stations needed first` : 'No other station needed first'}, ${many(steps.length, 'upgrade', 'upgrades')} in total. Build time one after another: ${dur(steps.reduce((n, x) => n + (x.l.time || 0), 0))}.</p>${extra.length ? `<p class="small">Also required: ${extra.map(w => esc(reqName(w))).join('; ')}</p>` : ''}</section>
   <section class="hplan"><h2>Must be found in raid</h2>${fir.length ? `<p class="small dim">${left(fir) ? `${many(left(fir), 'item', 'items')} missing, ${num(sum(fir, 'have'))} of ${num(sum(fir, 'n'))} pieces collected.` : 'All collected.'} Bought ones do not count.</p><div class="list">${fir.map(row).join('')}</div>` : '<p class="empty">Nothing here has to be found in raid.</p>'}</section>
   <details class="hplan" data-key="hpany"><summary><b>Can also be bought</b> <span class="small dim">${left(any) ? `${many(left(any), 'item', 'items')} missing` : 'all collected'}</span></summary><div class="list">${any.map(row).join('')}</div></details>
   <section class="hplan"><h2>Build order</h2><ol class="hsteps">${steps.map(planStep).join('')}</ol></section>`;
@@ -136,7 +140,8 @@ export const act = {
   },
   casekept: (d, e, r) => { const x = P.caseRoute(story.list, !!d.v, per('story'), per('skip')), t = d.v ? 'Armored case kept' : 'Armored case given to Prapor'; edit(`Story: ${t}`, [['story', 'falling-skies', x.marks], ['skip', 'the-ticket', x.skip]]); toast(t, true); r('calc'); },
   route: (d, e, r) => { const c = chap(d.c), s = { ...ownSkip(c) }, v = d.v === 'no' ? 1 : 'y'; if (s[d.g] === v) delete s[d.g]; else s[d.g] = v; edit(`Story path in ${c.name}`, [['skip', c.id, s]], false); r('calc'); },
-  hmode: (d, e, r) => { vw().tab = d.v; r('save'); }, hplan: (d, e, r) => { vw().tab = 'plan'; vw().plan = { id: d.id, v: D.hideout[d.id].level + 1 }; r('save'); scrollTo(0, 0); },
+  hmode: (d, e, r) => { vw().tab = d.v; r('save'); }, hplan: (d, e, r) => { vw().tab = 'plan'; addGoal(d.id); r('save'); scrollTo(0, 0); },
+  hgoaldel: (d, e, r) => { vw().goals = goals().filter(g => g.id !== d.id); r('save'); }, hgoalclear: (d, e, r) => { vw().goals = []; r('save'); },
   hf: (d, e, r) => { vw().f = d.v; r('save'); }, build: (d, e, r) => { setLevel(d.id, D.hideout[d.id].level + 1); r('calc'); },
   part: (d, e, r) => { const p = partOf(d.id); setPart(d.id, d.d === 'all' ? p.i.n : (D.parts[d.id] || 0) + +d.d); r('calc'); },
 };
@@ -147,7 +152,7 @@ export const chg = {
   // Gespeichert wird nur die Abweichung zum berechneten Ansehen, damit spaetere Quests weiter mitzaehlen.
   rep: (d, e, r) => { const v = parseNum(e.value); if (v !== null) { const o = Math.round((v - (D.autoRep[d.t] || 0)) * 1000) / 1000; edit(`Reputation with ${traderName(d.t)}: ${num(v)}`, [['rep', d.t, o || undefined]], false); } r('calc'); },
   tl: (d, e, r) => { edit(`${traderName(d.t)} to LL${e.value}`, [['traders', d.t, +e.value]], false); r('calc'); },
-  hgoal: (d, e, r) => { const h = D.hideout[e.value]; vw().plan = h ? { id: e.value, v: h.level + 1 } : null; r('save'); }, hgoallv: (d, e, r) => { vw().plan.v = +e.value; r('save'); },
+  hgoal: (d, e, r) => { addGoal(e.value); r('save'); }, hgoallv: (d, e, r) => { goals().find(g => g.id === d.id).v = +e.value; r('save'); },
   hlevel: (d, e, r) => { setLevel(d.id, +e.value); r('calc'); }, partset: (d, e, r) => { setPart(d.id, parseNum(e.value) || 0); r('calc'); },
 };
 export { seg, pref, rewards };
