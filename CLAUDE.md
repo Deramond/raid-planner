@@ -25,7 +25,7 @@ Funktionsumfang, Datenquellen und Dateien je Aufgabe stehen in `FUNKTIONEN.md`. 
 - Ansichten (`web/v_*.js`) exportieren `view`, `act` (Klicks), `chg` und `inp` (Eingaben). Rückruf: `r('calc' | 'save' | 'tab', arg)`.
 - Fortschritt nur über `edit(label, [[bereich, id, wert]], anzahl)` ändern, sonst fehlt Rückgängig.
 - Einstellungen: `pref(k)` / `PREFS`, je Karte `mpref(k)` / `MAPPREFS`, je Spielmodus `per(k)`.
-- `logic.js`, `finder.js`, `crafts.js`, `prestige.js` und `relay.js` bleiben ohne DOM, damit sie testbar sind.
+- `logic.js`, `finder.js`, `crafts.js`, `bag.js`, `prestige.js` und `relay.js` bleiben ohne DOM, damit sie testbar sind.
 - Code-Kommentare auf Deutsch ohne Umlaute.
 
 ## Testen

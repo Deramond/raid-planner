@@ -130,6 +130,7 @@ export async function loadModel(m, force) {
 }
 
 /** Grosse Gegenstandsliste erst nach dem ersten Bild laden; behalten wird nur, was gebraucht wird. */
+const BAGS = ['ItemPropertiesBackpack', 'ItemPropertiesChestRig'];
 let itemJob = {};
 export function loadItems(force) {
   const M = D.M, key = mode(); if (M.items && !force) return Promise.resolve(M.items); if (force) delete itemJob[key];
@@ -140,7 +141,7 @@ export function loadItems(force) {
     const d = j.data, items = {};
     for (const i of Object.values(d.items)) {
       const best = (i.sellToTrader || []).reduce((a, b) => (b.priceRUB > (a?.priceRUB || 0) ? b : a), null);
-      items[i.id] = { id: i.id, name: M.names[i.id + ' Name'] || i.normalizedName, short: M.names[i.id + ' ShortName'] || '', types: i.types || [], cat: (i.categories || [])[0], cats: i.categories || [], hb: (i.handbookCategories || [])[0], base: i.basePrice, avg: i.avg24hPrice || 0, low: i.lastLowPrice || 0, offers: i.lastOfferCount || 0, flea: i.minLevelForFlea || 0, slots: (i.width || 1) * (i.height || 1), wiki: i.wikiLink, buy: (i.buyFromTrader || []).map(b => ({ t: b.trader, p: b.priceRUB, l: b.minTraderLevel, q: b.taskUnlock })), sell: best ? { t: best.trader, p: best.priceRUB } : null, p: i.properties?.propertiesType === 'ItemPropertiesAmmo' || (i.types || []).includes('armorPlate') ? i.properties : null };
+      items[i.id] = { id: i.id, name: M.names[i.id + ' Name'] || i.normalizedName, short: M.names[i.id + ' ShortName'] || '', types: i.types || [], cat: (i.categories || [])[0], cats: i.categories || [], hb: (i.handbookCategories || [])[0], base: i.basePrice, avg: i.avg24hPrice || 0, low: i.lastLowPrice || 0, offers: i.lastOfferCount || 0, flea: i.minLevelForFlea || 0, slots: (i.width || 1) * (i.height || 1), wiki: i.wikiLink, buy: (i.buyFromTrader || []).map(b => ({ t: b.trader, p: b.priceRUB, l: b.minTraderLevel, q: b.taskUnlock })), sell: best ? { t: best.trader, p: best.priceRUB } : null, w: i.width || 1, h: i.height || 1, kg: i.weight || 0, grids: BAGS.includes(i.properties?.propertiesType) ? i.properties.grids || [] : null, gun: i.properties?.propertiesType === 'ItemPropertiesWeapon' ? { w: i.properties.defaultWidth || i.width, h: i.properties.defaultHeight || i.height, img: i.properties.defaultPreset || i.id } : null, p: i.properties?.propertiesType === 'ItemPropertiesAmmo' || (i.types || []).includes('armorPlate') ? i.properties : null };
     }
     M.itemsAt = Object.values(d.items).reduce((m, i) => Math.max(m, Date.parse(i.lastScan) || 0, Date.parse(i.updated) || 0), 0) || Date.now(); if (force) M.itemsChecked = Date.now();
     M.levels = d.playerLevels || []; M.skills = (d.skills || []).map(s => ({ id: s.id, img: s.imageLink, wiki: s.wikiLink })); M.flea = d.fleaMarket; M.materials = d.armorMaterials || {}; M.special = new Set(d.specialItems || []); M.cats = d.itemCategories || {};

@@ -11,14 +11,15 @@ import * as Home from './v_home.js';
 import * as Settings from './v_settings.js';
 import * as TeamView from './v_team.js';
 import * as Crafts from './v_crafts.js';
+import * as Bag from './v_bag.js';
 import * as Team from './team.js';
 import { MAPS } from './maps.js';
 import { WEB, canPick, folders, cleanup, regrant } from './api.js';
 import { gameClock } from './progress.js';
 import { $, esc, num, keyName, opt, openWiki, toast, ago, traderName, STATUS } from './ui.js';
 
-const TABS = ui.TABS = { home: 'Overview', raid: 'Next raid', team: 'Team', quests: 'Quests', story: 'Story', items: 'Items', hideout: 'Hideout', crafts: 'Crafts', traders: 'Traders', profile: 'Profile', data: 'Reference', settings: 'Settings' };
-const VIEWS = { home: Home.view, raid: Raid.view, team: TeamView.view, quests: Quests.view, story: World.viewStory, items: Items.view, hideout: World.viewHideout, crafts: Crafts.view, traders: World.viewTraders, profile: Profile.view, data: Data.view, settings: Settings.view };
+const TABS = ui.TABS = { home: 'Overview', raid: 'Next raid', team: 'Team', quests: 'Quests', story: 'Story', items: 'Items', hideout: 'Hideout', crafts: 'Crafts', bag: 'Backpack', traders: 'Traders', profile: 'Profile', data: 'Reference', settings: 'Settings' };
+const VIEWS = { home: Home.view, raid: Raid.view, team: TeamView.view, quests: Quests.view, story: World.viewStory, items: Items.view, hideout: World.viewHideout, crafts: Crafts.view, bag: Bag.view, traders: World.viewTraders, profile: Profile.view, data: Data.view, settings: Settings.view };
 
 
 /* ---------- Zeichnen ---------- */
@@ -122,7 +123,7 @@ function wizard() {
 const doUndo = () => { const l = C.undo(); if (l === null) return toast('Nothing to undo'); toast('Undone: ' + l); r('calc'); };
 const setCount = (id, v) => { const { q, o } = C.findObj(id), n = Math.max(0, Math.min(o.count, v)); edit(`${q.name}: ${o.count > 1 ? `${num(n)} of ${num(o.count)}` : n ? 'objective done' : 'objective reopened'}`, [['prog', id, n || undefined]], n >= o.count); if (n >= o.count) toast(`Done: ${o.text}`, true); r('calc'); };
 const ACT = {
-  ...Home.act, ...Raid.act, ...Quests.act, ...World.act, ...Items.act, ...Profile.act, ...Data.act, ...Settings.act, ...TeamView.act, ...Crafts.act,
+  ...Home.act, ...Raid.act, ...Quests.act, ...World.act, ...Items.act, ...Profile.act, ...Data.act, ...Settings.act, ...TeamView.act, ...Crafts.act, ...Bag.act,
   tab: d => { if (d.s) { ui.section = d.s; ui.jump = true; } go(d.t); }, goto: d => { Quests.show(d.q); go('quests', d.q); }, tquests: d => { Object.assign(Quests.q(), { trader: d.v, view: 'list', filter: 'all', search: '' }); C.save(); go('quests'); }, gostation: d => { (S.view.hide ??= {}).f = 'all'; ui.scroll = 's-' + d.id; go('hideout'); },
   pin: d => { const p = per('pins', []), i = p.indexOf(d.q); i < 0 ? p.push(d.q) : p.splice(i, 1); r('calc'); }, undo: doUndo, search, wizard, wizclose: d => { $('#wizard').close(); go(d.t); },
   set: d => { const q = D.M.quests[d.q]; edit(`${q.name}: ${{ open: 'reset', avail: 'available in game' }[d.s] || STATUS[d.s]}`, [['manual', d.q, { s: d.s, t: Date.now() }]], d.s === 'done'); toast(`${q.name}: ${{ open: 'reset', avail: 'available' }[d.s] || STATUS[d.s]}`, true); r('calc'); },
@@ -131,10 +132,10 @@ const ACT = {
   refresh: async (d, e) => { e.disabled = true; e.textContent = 'Loading …'; await reload(true); }, retry: () => reload(),
 };
 const CHG = {
-  ...Raid.chg, ...Quests.chg, ...World.chg, ...Items.chg, ...Profile.chg, ...Data.chg, ...Settings.chg, ...TeamView.chg, ...Crafts.chg,
+  ...Raid.chg, ...Quests.chg, ...World.chg, ...Items.chg, ...Profile.chg, ...Data.chg, ...Settings.chg, ...TeamView.chg, ...Crafts.chg, ...Bag.chg,
   chk: (d, e) => setCount(d.o, e.checked ? Infinity : 0), cntset: (d, e) => setCount(d.o, World.parseNum(e.value) || 0), mode: async (d, e) => { S.mode = e.value || null; C.save(); await reload(); }, lang: async (d, e) => { S.lang = e.value; C.save(); await reload(); },
 };
-const INP = { ...Items.inp, ...Profile.inp, search: e => { Quests.q().search = e.value; ui.limit = 60; r('save'); } };
+const INP = { ...Items.inp, ...Profile.inp, ...Bag.inp, search: e => { Quests.q().search = e.value; ui.limit = 60; r('save'); } };
 document.addEventListener('click', e => { const b = e.target.closest('button[data-a]'); if (b) return ACT[b.dataset.a]?.(b.dataset, b, r); const n = e.target.closest('[data-node]'); if (n) ACT.node(n.dataset, n, r); });
 document.addEventListener('change', e => { const a = e.target.dataset?.a; if (a) CHG[a]?.(e.target.dataset, e.target, r); });
 document.addEventListener('input', e => { const a = e.target.dataset?.a; if (e.target.type === 'search' && a) INP[a]?.(e.target, r); });
