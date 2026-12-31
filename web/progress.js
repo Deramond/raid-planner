@@ -103,6 +103,8 @@ export function stationLevel(s, saved, edition) {
   const base = s.key === 'stash' ? { 1: 1, 2: 2, 3: 3, 4: 4, 5: 4 }[edition] || 1 : s.key === 'cultist-circle' && +edition === 5 ? 1 : 0;
   return Math.min(s.max, Math.max(base, saved?.[s.id] || 0));
 }
+const openSkills = (l, prof) => l.skills.filter(r => (prof.skills?.[r.id] || 0) < r.v).map(r => ({ k: 'skill', id: r.id, v: r.v }));
+const openTraders = (l, prof) => l.traders.filter(r => (r.type === 'reputation' ? prof.rep?.[r.id] || 0 : prof.traders?.[r.id] || 1) < r.v).map(r => ({ k: 'trader', id: r.id, v: r.v }));
 /** Zustand je Station: ready | items | locked | maxed, mit offenen Voraussetzungen. */
 export function hideoutState(stations, saved, parts, prof, opt = {}) {
   const lv = Object.fromEntries(stations.map(s => [s.id, stationLevel(s, saved, prof.edition)])), out = {};
@@ -111,15 +113,31 @@ export function hideoutState(stations, saved, parts, prof, opt = {}) {
     if (!next) { out[s.id] = { level: cur, s: 'maxed', why: [], miss: [] }; continue; }
     const why = [];
     if (opt.stations !== false) for (const r of next.stations) if (r.id !== s.id && (lv[r.id] || 0) < r.v) why.push({ k: 'station', id: r.id, v: r.v });
-    if (opt.skills !== false) for (const r of next.skills) if ((prof.skills?.[r.id] || 0) < r.v) why.push({ k: 'skill', id: r.id, v: r.v });
-    if (opt.traders !== false) for (const r of next.traders) if ((r.type === 'reputation' ? prof.rep?.[r.id] || 0 : prof.traders?.[r.id] || 1) < r.v) why.push({ k: 'trader', id: r.id, v: r.v });
+    if (opt.skills !== false) why.push(...openSkills(next, prof));
+    if (opt.traders !== false) why.push(...openTraders(next, prof));
     const miss = next.items.filter(i => (parts[i.id] || 0) < i.n);
     out[s.id] = { level: cur, next, s: why.length ? 'locked' : miss.length ? 'items' : 'ready', why, miss };
   }
   return out;
 }
 
+/** Alle offenen Ausbauten bis zur Zielstufe, in baubarer Reihenfolge. state: Ergebnis von hideoutState. */
+export function hideoutPlan(stations, state, id, level, prof = {}, opt = {}) {
+  const by = Object.fromEntries(stations.map(s => [s.id, s])), seen = new Set(), steps = [];
+  const visit = (sid, v) => {
+    const s = by[sid]; if (!s) return;
+    for (const l of s.levels) {
+      const k = `${sid}:${l.level}`; if (l.level > v || l.level <= state[sid].level || seen.has(k)) continue;
+      seen.add(k); for (const r of l.stations) visit(r.id, r.v);
+      steps.push({ s, l, why: [...(opt.skills === false ? [] : openSkills(l, prof)), ...(opt.traders === false ? [] : openTraders(l, prof))] });
+    }
+  };
+  visit(id, level); return steps;
+}
+
 /* ---------- Gegenstaende ---------- */
+/** Ein Bauteil als Bedarf; cur: jetzige Stufe der Station. */
+export const partNeed = (s, l, i, cur, parts) => ({ kind: 'hideout', id: i.id, station: s, level: l.level, items: [i.item], n: i.n, have: Math.min(i.n, parts[i.id] || 0), fir: i.fir, st: l.level === cur + 1 ? 'active' : 'locked' });
 /** Bedarf aus Quests und Hideout, je Eintrag mit Quelle und Stand. */
 export function itemNeeds(D, S, { scope = 'active', src = 'all', next = false } = {}) {
   const out = [], M = D.M;
@@ -135,7 +153,7 @@ export function itemNeeds(D, S, { scope = 'active', src = 'all', next = false } 
   }
   if (src !== 'quest') for (const s of M.hideout) {
     const cur = D.hideout[s.id].level;
-    for (const l of s.levels) if (l.level > cur && (!next || l.level === cur + 1)) for (const i of l.items) out.push({ kind: 'hideout', id: i.id, station: s, level: l.level, items: [i.item], n: i.n, have: Math.min(i.n, D.parts[i.id] || 0), fir: i.fir, st: l.level === cur + 1 ? 'active' : 'locked' });
+    for (const l of s.levels) if (l.level > cur && (!next || l.level === cur + 1)) for (const i of l.items) out.push(partNeed(s, l, i, cur, D.parts));
   }
   return out;
 }
