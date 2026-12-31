@@ -4,13 +4,19 @@ import { GUNCATS, MAXDEPTH, pack, spare, canPut, roomOf, offersOf, cheapest, sea
 import { GUN } from './mapview.js';
 import { $, esc, num, many, icon, seg, opt, ext, traderName, toast } from './ui.js';
 
-const DEF = { tab: 'auto', items: [], main: '', bags: 2, rigs: 2, depth: 3, budget: 0, minFree: 0, goal: 'space', trader: true, flea: true, barter: true, now: false, own: {}, ban: [], man: { main: '', list: [], fix: {} }, kind: 'bag', get: 'all', sort: 'cap', find: '' };
-const v = () => (S.view.bag = { ...structuredClone(DEF), ...S.view.bag }), own = () => (v().own[mode()] ??= {});
+const DEF = { tab: 'auto', items: [], main: '', bags: 3, rigs: 3, depth: 3, budget: 0, minFree: 0, goal: 'space', trader: true, flea: true, barter: true, now: false, own: {}, ban: [], man: { main: '', list: [], fix: {} }, kind: 'bag', get: 'all', sort: 'cap', find: '' };
+/** Anzahlen mit Knopf "Unlimited"; gespeichert als 'all', denn JSON kennt kein Infinity. */
+const COUNTS = ['bags', 'rigs', 'depth'], count = x => (x === 'all' ? Infinity : x);
+const v = () => {
+  const o = S.view.bag; if (o && !o.v) for (const k of ['bags', 'rigs']) if (o[k] === 2) o[k] = 3; // die Vorgabe war anfangs 2
+  return S.view.bag = { ...structuredClone(DEF), ...o, v: 1 };
+};
+const own = () => (v().own[mode()] ??= {});
 /** Uebliche Masse zum schnellen Eintragen. */
 const SIZES = [['Pistol', 2, 1], ['Compact SMG', 3, 2], ['Carbine', 4, 2], ['Rifle', 5, 2], ['Long rifle', 6, 2], ['Sniper rifle', 7, 2]];
 const rub = n => `${num(Math.round(n))} ₽`, size = (w, h) => `${w}×${h}`, uid = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const LETTER = i => String.fromCharCode(65 + i);
-let err = false, find = '', memo = {}, res = null, pick = 0, sel = '', turn = 0;
+let err = false, find = '', memo = {}, res = null, pick = '', sel = '', turn = 0;
 
 /* ---------- Daten ---------- */
 /** Alle Rucksaecke und Westen mit Bezugsquellen; neu berechnet, sobald sich Spieldaten oder Profil aendern. */
@@ -61,6 +67,7 @@ function shopping(l, f, hand) {
 
 /* ---------- Eingaben ---------- */
 const nr = (k, x, min, max, label, wide) => `<label>${label} <input type="number" class="n ${wide ? 'wide' : ''}" min="${min}" max="${max}" data-a="bnum" data-k="${k}" value="${x || (min ? min : wide ? '' : 0)}" ${wide ? 'placeholder="any"' : ''}></label>`;
+const free = (k, x, label, title) => { const all = x === 'all'; return `<label>${label} <span class="nowrap"><input type="number" class="n" min="${LIMITS[k][0]}" max="${LIMITS[k][1]}" data-a="bnum" data-k="${k}" value="${all ? '' : x}" ${all ? 'placeholder="∞"' : ''}> <button data-a="bfree" data-k="${k}" class="${all ? 'on' : ''}" aria-pressed="${all}" title="${title}">Unlimited</button></span></label>`; };
 const chk = (k, on, t) => `<label><input type="checkbox" data-a="bchk" data-k="${k}" ${on ? 'checked' : ''}> ${t}</label>`;
 const names = l => `<datalist id="baglist">${l.map(i => `<option value="${esc(i.name)}">`).join('')}</datalist>`;
 const quick = `<div class="acts">${SIZES.map(([n, w, h], i) => `<button data-a="badd" data-i="${i}">+ ${n} <span class="dim">${size(w, h)}</span></button>`).join('')}<button data-a="badd" data-i="free" title="Keeps an area empty for loot">+ Reserved space <span class="dim">2×2</span></button></div>`;
@@ -72,7 +79,7 @@ function auto(f) {
   return `<div class="bagcols"><div class="panel"><h2>What do you want to carry?</h2>${quick}<div class="filters bfind">${adder('Add a weapon by name', memo.guns)}</div>${rows || '<p class="dim">Nothing yet. Without weapons you get the setup with the most room.</p>'}${rows ? '<p class="small dim">Sizes are those of the standard build. Long barrels, silencers and big magazines need more, a folded stock needs less: adjust width and height.</p>' : ''}</div>
     <div class="panel"><h2>Conditions</h2><div class="bset"><label>Goal ${seg('bgoal', f.goal, [['space', 'Most free space'], ['cheap', 'Cheapest'], ['light', 'Lightest']])}</label>
       <label>Main backpack <select data-a="bset" data-k="main">${opt('', 'Best one', f.main)}${mains.map(b => opt(b.id, `${b.name} (${b.cap})`, f.main)).join('')}</select></label>
-      ${nr('bags', f.bags, 0, 5, 'Extra backpacks, up to')}${nr('rigs', f.rigs, 0, 6, 'Extra rigs, up to')}${nr('depth', f.depth, 2, MAXDEPTH, 'Nested inside each other, up to')}${nr('minFree', f.minFree, 0, 99, 'Free slots left, at least')}${nr('budget', f.budget, 0, 99999999, 'Budget in ₽ for bags and rigs', true)}
+      ${free('bags', f.bags, 'Extra backpacks, up to', 'As many as fit')}${free('rigs', f.rigs, 'Extra rigs, up to', 'As many as fit')}${free('depth', f.depth, 'Nested inside each other, up to', `As deep as is safe: ${MAXDEPTH} containers. The game deletes things nested seven deep or more.`)}${nr('minFree', f.minFree, 0, 99, 'Free slots left, at least')}${nr('budget', f.budget, 0, 99999999, 'Budget in ₽ for bags and rigs', true)}
       <div class="filters">${chk('trader', f.trader, 'Traders')}${chk('flea', f.flea, 'Flea market')}${chk('barter', f.barter, 'Barters')}${chk('now', f.now, 'Only what I can buy now')}</div>
       <p class="small dim">Bags you cannot buy are only used if you enter how many you own under “All backpacks and rigs”. ${Object.keys(own()).length ? `Entered: ${many(Object.values(own()).reduce((a, b) => a + b, 0), 'piece', 'pieces')}.` : ''}</p></div></div></div><div id="bagout">${result(f)}</div>`;
 }
@@ -80,29 +87,30 @@ function auto(f) {
 const sign = f => JSON.stringify([f.items, f.main, f.bags, f.rigs, f.depth, f.budget, f.minFree, f.goal, f.trader, f.flea, f.barter, f.now, own(), f.ban, memo.key]);
 function result(f) {
   const id = sign(f); if (res?.id !== id) { run(f, id); }
-  if (!res.done) return `<p class="loading" id="bagwait">Trying combinations …</p>`; if (res.failed) return '<p class="empty">The calculation failed. Please change a condition to try again.</p>';
+  const wait = '<p class="small dim" id="bagwait">Trying combinations …</p>'; if (!res.done && !res.list.length) return wait.replace('small dim', 'loading'); if (res.failed) return '<p class="empty">The calculation failed. Please change a condition to try again.</p>';
   const l = res.list; if (!l.length) {
     const s = res.near; if (!s) return '<p class="empty">No backpack is available under these conditions. Allow more sources or enter what you own.</p>';
     const miss = s.parts.filter(t => s.pack.miss.includes(t.u));
     return `<div class="panel stops"><h2>Not everything fits</h2><p>${miss.length ? `No allowed combination holds it all. In the closest one this stays behind: ${miss.map(t => `${esc(t.name)} (${size(t.w, t.h)})`).join(', ')}.` : 'Everything fits, but fewer slots stay free than you asked for.'} Allow more extra backpacks, a higher budget or more sources.</p></div>${plan(s, f)}`;
   }
-  pick = Math.min(pick, l.length - 1);
-  return `<h2 class="btop">Best setups</h2><div class="baglist">${l.map((s, i) => `<button data-a="bpick" data-i="${i}" class="${i === pick ? 'on' : ''}" aria-pressed="${i === pick}">${icon(s.l[0].id)}<span><b>${esc(s.l[0].name)}</b><span class="small dim block">${s.l.length > 1 ? `with ${s.l.slice(1).map(b => esc(b.short || b.name)).join(', ')}` : 'nothing nested'}</span><span class="small block">${s.free} free · ${rub(s.cost)} · ${s.kg.toFixed(1)} kg</span></span></button>`).join('')}</div>${plan(l[pick], f)}`;
+  const cur = Math.max(0, l.findIndex(s => s.l[0].id === pick));
+  return `<h2 class="btop">Best setups</h2>${res.done ? '' : wait}<div class="baglist">${l.map((s, i) => `<button data-a="bpick" data-i="${s.l[0].id}" class="${i === cur ? 'on' : ''}" aria-pressed="${i === cur}">${icon(s.l[0].id)}<span><b>${esc(s.l[0].name)}</b><span class="small dim block">${s.l.length > 1 ? `with ${s.l.slice(1).map(b => esc(b.short || b.name)).join(', ')}` : 'nothing nested'}</span><span class="small block">${s.free} free · ${rub(s.cost)} · ${s.kg.toFixed(1)} kg</span></span></button>`).join('')}</div>${plan(l[cur], f)}`;
 }
 function plan(s, f) {
   const shop = shopping(s.l, f);
   return `<div class="panel"><div class="chead"><h2>Layout</h2><button data-a="bedit">Edit by hand</button></div>${facts(s.main, s.parts, s.pack, s.cost)}${layout(s.main, s.parts, s.pack)}${legend}</div><div class="panel">${shop.html}</div>`;
 }
 async function run(f, id) {
-  const my = ++turn; res = { id, done: false, list: [] }; pick = 0; const src = { trader: f.trader, flea: f.flea, barter: f.barter };
+  const my = ++turn; res = { id, done: false, list: [] }; pick = ''; const src = { trader: f.trader, flea: f.flea, barter: f.barter };
   const list = boxes().filter(b => !f.ban.includes(b.id)).map(b => ({ ...b, price: cheapest(b.offers, src, f.now)?.p ?? null, own: own()[b.id] || 0 })); let last = performance.now(), n = 0;
   // Zwischendurch Luft lassen, damit die Seite bedienbar bleibt; eine neue Eingabe bricht die alte Rechnung ab.
   const tick = async () => { n++; if (performance.now() - last > 14) { await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); last = performance.now(); const w = $('#bagwait'); if (w) w.textContent = `Trying combinations … ${num(n)}`; } return my === turn; };
   await new Promise(r => setTimeout(r, 150)); if (my !== turn) return;
-  try { const r = await search({ boxes: list, items: units(f.items), main: f.main, bags: f.bags, rigs: f.rigs, depth: f.depth, budget: f.budget, minFree: f.minFree, goal: f.goal, tick }); if (!r) return; res = { id, done: true, near: r.near, list: r.list.slice(0, 6) }; }
+  try { const r = await search({ boxes: list, items: units(f.items), main: f.main, bags: count(f.bags), rigs: count(f.rigs), depth: Math.min(count(f.depth), MAXDEPTH), budget: f.budget, minFree: f.minFree, goal: f.goal, tick, part: x => { if (my === turn && x.list.length) { res = { id, done: false, near: x.near, list: x.list.slice(0, 6) }; draw(); } } }); if (!r) return; res = { id, done: true, near: r.near, list: r.list.slice(0, 6) }; }
   catch (e) { console.error(e); res = { id, done: true, failed: true, list: [] }; }
-  const o = $('#bagout'); if (ui.tab === 'bag' && v().tab === 'auto' && o) o.innerHTML = result(v());
+  draw();
 }
+const draw = () => { const o = $('#bagout'); if (ui.tab === 'bag' && v().tab === 'auto' && o) o.innerHTML = result(v()); };
 
 /* ---------- Von Hand ---------- */
 let now = null; // zuletzt gezeichneter Stand
@@ -136,11 +144,11 @@ export function view() {
   if (!D.M.items) { if (!err) loadItems().then(() => ui.redraw(), () => { err = true; ui.redraw(); }); return err ? '<p class="empty">The item list could not be loaded. <button data-a="bretry">Try again</button></p>' : '<p class="loading">Loading backpacks …</p>'; }
   const f = v(); boxes();
   return `<div class="hero"><h1>Backpack planner</h1>${seg('btab', f.tab, [['auto', 'Automatic'], ['hand', 'By hand'], ['all', 'All backpacks and rigs']])}</div>${f.tab === 'all' ? all(f) : f.tab === 'hand' ? hand(f) : auto(f)}
-  ${f.tab === 'all' ? '' : '<p class="small dim cnote">Sizes, pockets and prices come from tarkov.dev. It does not say how the pockets of a rig are arranged, so they are drawn in a row. The game deletes things nested seven deep or more, so the planner stops at five containers inside each other.</p>'}`;
+  ${f.tab === 'all' ? '' : '<p class="small dim cnote">Sizes, pockets and prices come from tarkov.dev. It does not say how the pockets of a rig are arranged, so they are drawn in a row. The game deletes things nested seven deep or more, so the planner stops at five containers inside each other, also with “Unlimited”.</p>'}`;
 }
 
 /* ---------- Klicks und Eingaben ---------- */
-const LIMITS = { bags: [0, 5], rigs: [0, 6], depth: [2, MAXDEPTH], minFree: [0, 99], budget: [0, 99999999] }, clamp = (x, [a, b]) => Math.max(a, Math.min(b, Math.round(+x) || 0));
+const LIMITS = { bags: [0, 20], rigs: [0, 20], depth: [2, MAXDEPTH], minFree: [0, 99], budget: [0, 99999999] }, clamp = (x, [a, b]) => Math.max(a, Math.min(b, Math.round(+x) || 0));
 /** Ein Teil dazulegen: im Automatikmodus zaehlen, von Hand einzeln. */
 function add(x) {
   const f = v(); if (f.tab === 'hand') { if (f.man.list.length >= 40) return toast('That is the maximum of 40 things'); if (now) freeze(); f.man.list.push({ ...x, u: uid() }); return; }
@@ -148,18 +156,19 @@ function add(x) {
 }
 const wrap = fn => (d, e, r) => { fn(d, e); r('save'); };
 export const act = {
+  bfree: wrap(d => { const f = v(); if (COUNTS.includes(d.k)) f[d.k] = f[d.k] === 'all' ? DEF[d.k] : 'all'; }),
   btab: wrap(d => { v().tab = d.v; sel = ''; find = ''; }), bgoal: wrap(d => { v().goal = d.v; }), bkind: wrap(d => { v().kind = d.v; }), bretry: wrap(() => { err = false; }), bnone: () => {},
   badd: wrap(d => { if (d.i === 'free') return add({ k: 'free', name: 'Reserved', w: 2, h: 2 }); const [name, w, h] = SIZES[+d.i]; add({ k: 'gun', name, w, h }); }),
   bcount: wrap(d => { const l = v().items, x = l[+d.i]; if (+d.d > 0 && l.reduce((s, y) => s + y.n, 0) >= 30) return; x.n += +d.d; if (x.n < 1) l.splice(+d.i, 1); }),
-  bpick: wrap(d => { pick = +d.i; }),
-  bedit: wrap(() => { const s = res?.list[pick] || res?.near; if (!s) return; const f = v(); f.man = { main: s.l[0].id, list: s.parts.map(t => ({ u: t.u, k: t.k, id: t.id, name: t.name, w: t.w, h: t.h })), fix: { ...s.pack.at } }; f.tab = 'hand'; sel = ''; ui.jump = true; scrollTo(0, 0); }),
+  bpick: wrap(d => { pick = d.i; }),
+  bedit: wrap(() => { const s = res?.list.find(x => x.l[0].id === pick) || res?.list[0] || res?.near; if (!s) return; const f = v(); f.man = { main: s.l[0].id, list: s.parts.map(t => ({ u: t.u, k: t.k, id: t.id, name: t.name, w: t.w, h: t.h })), fix: { ...s.pack.at } }; f.tab = 'hand'; sel = ''; ui.jump = true; scrollTo(0, 0); }),
   bsel: wrap((d, e) => { if (Date.now() - dropped < 300) return; sel = sel === d.bag ? '' : d.bag; }), btidy: wrap(() => { v().man.fix = {}; }), bclear: wrap(() => { v().man.list = []; v().man.fix = {}; sel = ''; }),
   bdrop: wrap(() => { const m = v().man; freeze(); m.list = m.list.filter(x => x.u !== sel); delete m.fix[sel]; for (const u in m.fix) if (m.fix[u][0] === sel) delete m.fix[u]; sel = ''; }),
   bturn: wrap(() => { const a = now?.p.at[sel]; if (!a) return; const g = now.p.grids[a[0]][a[1]]; // zuerst an derselben Stelle, dann im selben Fach
     const spots = [[a[2], a[3]]]; for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) spots.push([x, y]); if (!spots.some(([x, y]) => move(sel, [a[0], a[1], x, y, a[4] ? 0 : 1]))) toast('No room to turn it here'); }),
 };
 export const chg = {
-  bset: wrap((d, e) => { v()[d.k] = e.value; }), bchk: wrap((d, e) => { v()[d.k] = e.checked; }), bnum: wrap((d, e) => { v()[d.k] = clamp(e.value, LIMITS[d.k]); }),
+  bset: wrap((d, e) => { v()[d.k] = e.value; }), bchk: wrap((d, e) => { v()[d.k] = e.checked; }), bnum: wrap((d, e) => { v()[d.k] = COUNTS.includes(d.k) && e.value === '' ? DEF[d.k] : clamp(e.value, LIMITS[d.k]); }),
   bsize: wrap((d, e) => { v().items[+d.i][d.k] = clamp(e.value, [1, 10]); }), bedge: wrap((d, e) => { const x = v().man.list.find(y => y.u === sel); if (!x) return; freeze(); x[d.k] = clamp(e.value, [1, 10]); }),
   bmain: wrap((d, e) => { v().man.main = e.value; v().man.fix = {}; }), bown: wrap((d, e) => { const n = clamp(e.value, [0, 20]); if (n) own()[d.i] = n; else delete own()[d.i]; }), bban: wrap((d, e) => { const f = v(); f.ban = f.ban.filter(i => i !== d.i); if (!e.checked) f.ban.push(d.i); }),
 };

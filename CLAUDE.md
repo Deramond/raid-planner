@@ -62,6 +62,7 @@ Ein Push auf `main` startet `.github/workflows/pages.yml`, nach etwa einer Minut
 - Keycard-Räume in The Lab sind in der Farbe ihrer Karte markiert, standardmäßig an.
 - Quest-Ziele in nummerierten Räumen zeigen die Raumnummer in Klammern hinter dem Text.
 - Das Symbol für teilbare Team-Ziele steht nur bei Kill-Zielen, nicht bei Orten, Extrahieren oder Benutzen.
+- Rucksackplaner: Einstellbare Anzahlen stehen standardmäßig auf 3 und haben je einen Knopf „Unlimited“.
 - Kartensuche: Treffer getrennt nach „This map“ und „Other maps“.
 
 ## Von Hand gepflegte Daten

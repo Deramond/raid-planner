@@ -5,6 +5,8 @@ const ROOT = '54009119af1c881c07000029';
 export const GUNCATS = ['5422acb9af1c889c16000029', '566162e44bdc2d3f298b4573', ROOT];
 /** Das Spiel loescht seit 0.16.8.0, was 7-fach oder tiefer verschachtelt ist. Mit Abstand dazu: hoechstens 5 Behaelter ineinander. */
 export const MAXDEPTH = 5;
+/** So viele Behaelter je Art prueft der erste Durchgang. */
+const FEW = 3;
 
 /** Nimmt dieses Fach das Teil an? Filter wie im Spiel: erst erlaubt, dann ausgeschlossen. */
 export function accepts(g, t) {
@@ -134,24 +136,34 @@ async function beamSearch(opt) {
   const cut = (l, n, per, f) => { const c = {}; return l.slice().sort(f).filter(s => (c[s.l[0].id] = (c[s.l[0].id] || 0) + 1) <= per).slice(0, n); };
   const trim = (l, n, per) => { if (opt.main) per = n; const a = (x, y) => rank(y) - rank(x); return [...new Set([...cut(l, n, per, a), ...cut(l.filter(far), n, per, (x, y) => far(x) - far(y) || a(x, y)), ...cut(l.filter(far), n, per, (x, y) => far(x) - far(y) || y.free - x.free)])]; };
   for (const b of mains) { const s = make([b]); if (s && await test(s)) beam.push(s); if (!await tick(tested)) return null; }
-  for (let step = 0; step < bags + rigs && beam.length; step++) {
+  if (opt.seed) { const s = make(opt.seed); if (s && await test(s)) beam.push(s); }
+  for (let step = 0; step < bags + rigs && beam.length && !opt.over?.(); step++) {
     const seen = new Set(), next = [];
     for (const s of beam) {
       if (goal !== 'space' && !s.short && enough(s)) continue; // mehr kostet und wiegt nur mehr
       const inBags = s.l.filter(b => b.k === 'bag').length - 1, inRigs = s.l.length - 1 - inBags;
-      for (const b of extra) { if (b.k === 'bag' ? inBags >= bags : inRigs >= rigs) continue; const c = make([...s.l, b]); if (!c || seen.has(c.key)) continue; seen.add(c.key); c.short = Math.max(0, s.short - gain(b)); next.push(c); }
+      for (const b of extra) { if (b.k === 'bag' ? inBags >= bags : inRigs >= rigs) continue; const c = make([...s.l, b]); if (!c || seen.has(c.key)) continue; seen.add(c.key); const old = goal !== 'space' && best.get(c.l[0].id); if (old && value(c) + (goal === 'cheap' ? 1e4 : 0) < value(old)) continue; // wird nur noch teurer oder schwerer
+        c.short = Math.max(0, s.short - gain(b)); next.push(c); }
     }
-    const keep = []; for (const s of trim(next, 400, 40)) { if (await test(s)) keep.push(s); if (!await tick(tested)) return null; }
+    const keep = []; for (const s of trim(next, 400, 40)) { if (opt.over?.()) break; if (await test(s)) keep.push(s); if (!await tick(tested)) return null; }
     beam = trim(keep, 60, 8);
   }
   return { best, near, value, tested };
 }
-/** Erst alle Hauptrucksaecke zusammen, dann die aussichtsreichsten einzeln und gruendlicher. Liefert { list, near } oder null (abgebrochen). */
+/** Erst alle Hauptrucksaecke zusammen, dann die aussichtsreichsten einzeln und gruendlicher. Liefert { list, near } oder null (abgebrochen).
+ *  Wer mehr als FEW Behaelter oder Ebenen erlaubt (auch Infinity), bekommt danach einen zweiten Teil: Er baut auf den Ergebnissen des ersten auf
+ *  und endet, wenn nichts mehr hineinpasst, oder nach limit ms. So ist "Unlimited" nie schlechter als die Vorgabe. part meldet Zwischenstaende. */
 export async function search(opt) {
-  const r = await beamSearch(opt); if (!r) return null; const { best, value } = r; let near = r.near; const sorted = () => [...best.values()].sort((a, b) => value(b) - value(a));
-  if (!opt.main) {
-    const big = variants(opt.boxes.filter(b => b.k === 'bag' && (b.price !== null || b.own))).sort((a, b) => roomOf(b) - roomOf(a)).slice(0, 3).map(b => b.id);
-    for (const id of new Set([...sorted().slice(0, 4).map(s => s.l[0].id), ...big])) { const x = await beamSearch({ ...opt, main: id }); if (!x) return null; const s = x.best.get(id), old = best.get(id); if (s && (!old || value(s) > value(old))) best.set(id, s); if (x.near && (!near || x.near.short < near.short)) near = x.near; }
-  }
+  const best = new Map(), few = { bags: Math.min(opt.bags, FEW), rigs: Math.min(opt.rigs, FEW), depth: Math.min(opt.depth || FEW, FEW) }, more = few.bags < opt.bags || few.rigs < opt.rigs || few.depth < opt.depth, end = Date.now() + (opt.limit || 12000), over = () => Date.now() > end;
+  let near = null, value = null; const sorted = () => [...best.values()].sort((a, b) => value(b) - value(a));
+  const pass = async o => {
+    const r = await beamSearch({ ...opt, ...o }); if (!r) return false; value = r.value;
+    for (const [id, s] of r.best) { const old = best.get(id); if (!old || value(s) > value(old)) best.set(id, s); } if (r.near && (!near || r.near.short < near.short)) near = r.near;
+    opt.part?.({ list: sorted(), near }); return true;
+  };
+  if (!await pass(few)) return null;
+  const big = variants(opt.boxes.filter(b => b.k === 'bag' && (b.price !== null || b.own))).sort((a, b) => roomOf(b) - roomOf(a)).slice(0, 3).map(b => b.id), mains = () => (opt.main ? [opt.main] : [...new Set([...sorted().slice(0, 4).map(s => s.l[0].id), ...big])]);
+  if (!opt.main) for (const main of mains()) if (!await pass({ ...few, main })) return null;
+  if (more) for (const main of mains()) { if (over()) break; const s = best.get(main); if (!await pass({ main, over, seed: s && s.l })) return null; }
   return { list: sorted(), near };
 }
